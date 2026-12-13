@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WorkBuddy 任务 · Workmate</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin:0; background:#f5f8fa; color:#182c3d; font:14px/1.55 system-ui,sans-serif }
+  main { max-width:1320px; margin:auto; padding:28px clamp(12px,3vw,38px) }
+  h1 { margin:0 0 6px; font-size:28px } h2 { margin:0 0 12px; font-size:17px }
+  p { margin:6px 0 } small,.muted { color:#526575 }
+  .connection,.panel { background:white; border:1px solid #dbe4eb; border-radius:12px; padding:17px; min-width:0 }
+  .connection { margin:16px 0; display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap }
+  code { overflow-wrap:anywhere }
+  .columns { display:grid; grid-template-columns:minmax(240px, 0.8fr) minmax(350px, 1.2fr); gap:16px; align-items:start }
+  label { display:grid; gap:4px; margin-bottom:12px; font-weight:600 }
+  input,textarea,select,button { font:inherit }
+  input,textarea,select { background:white; color:inherit; padding:7px 8px; border:1px solid #aebfcc; border-radius:6px; min-width:0 }
+  textarea { resize:vertical; min-height:130px }
+  button { cursor:pointer; border:1px solid #aebfcc; border-radius:7px; background:white; color:#215182; padding:6px 10px }
+  button:hover { background:#edf4fa } button:disabled { opacity:.55; cursor:default }
+  .primary { background:#215182; color:white; border-color:#215182 } .primary:hover { background:#173d66 }
+  .row { display:flex; flex-wrap:wrap; align-items:center; gap:8px; justify-content:space-between }
+  #tasks { list-style:none; padding:0; margin:8px 0; max-height:345px; overflow:auto }
+  #tasks button { width:100%; text-align:left; display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px; margin-top:5px; overflow-wrap:anywhere }
+  #tasks button[aria-pressed=true] { background:#dce9f3; border-color:#7d9eb9 }
+  #detail { border-top:1px solid #dbe4eb; margin-top:14px; padding-top:14px; overflow-wrap:anywhere }
+  details { border-bottom:1px solid #dbe4eb; padding:7px 0 } summary { cursor:pointer }
+  pre { white-space:pre-wrap; overflow-wrap:anywhere; background:#f5f8fa; padding:9px; margin:7px 0 }
+  .error { color:#9c2424 }
+  #files { padding-left:18px } #files li { margin:4px 0 }
+  @media(max-width:820px) { .columns { grid-template-columns:1fr } }
+</style>
+</head>
+<body>
+<main>
+  <h1>WorkBuddy 任务</h1>
+  <div class="connection">
+    <div><strong id="connection">正在查找数据库…</strong><br><code id="db-path"></code></div>
+    <label style="margin:0">WorkBuddy 账号 <select id="owner"><option value="">请选择账号</option></select></label>
+  </div>
+  <div class="columns">
+    <section class="panel">
+      <h2>下达任务</h2>
+      <form id="submit">
+        <label>任务名称 <input name="name" required maxlength="120"></label>
+        <label>任务指令 <textarea name="prompt" required maxlength="20000"></textarea></label>
+        <label>执行方式 <select name="schedule"><option value="now">立即执行</option><option value="once">指定时间执行一次</option><option value="daily">每天定时执行</option></select></label>
+        <label id="time-field" hidden>首次执行时间（本机时间） <input name="due" type="datetime-local"></label>
+        <p class="muted">提交后由 WorkBuddy 客户端调度。请保持 WorkBuddy 运行，并登录所选账号。</p>
+        <button id="send" class="primary" disabled>提交给 WorkBuddy</button>
+        <p id="submit-status" role="status"></p>
+      </form>
+    </section>
+    <section class="panel">
+      <div class="row"><h2>任务与执行结果</h2><button type="button" id="refresh">刷新</button></div>
+      <p id="task-status" class="muted" role="status"></p>
+      <ul id="tasks"></ul>
+      <section id="detail" hidden>
+        <div class="row"><h2 id="task-title"></h2><button type="button" id="pause" hidden>暂停后续调度</button></div>
+        <p id="task-info"></p>
+        <div id="runs"></div>
+        <h3>任务目录里的文件</h3>
+        <ul id="files"></ul>
+      </section>
+    </section>
+  </div>
+</main>
+<script>
+  const get = id => document.getElementById(id);
+  const form = get('submit'), owner = get('owner');
+  const schedule = form.elements.namedItem('schedule'), due = form.elements.namedItem('due');
+  const prefix = '/api/workspace/workbuddy';
+  let selected = null, sending = false, pendingId = null, requestNumber = 0, loading = false;
+
+  async function api(path, options = {}) {
+    const response = await fetch(prefix + path, { ...options, headers: {
+      'X-Workmate': '1', ...(options.body ? {'Content-Type': 'application/json'} : {})
+    }});
+    if (!response.ok) {
+      const payload = await response.json().catch(() => ({}));
+      throw new Error(payload.error || '请求失败（' + response.status + '）');
+    }
+    if (options.file) return response.blob();
+    return response.status === 204 ? null : response.json();
+  }
+
+  function text(parent, tag, value) {
+    const el = document.createElement(tag);
+    el.textContent = value;
+    parent.append(el);
+    return el;
+  }
+  function status(id, message, failed = false) {
+    get(id).textContent = message;
+    get(id).classList.toggle('error', failed);
+  }
+  const date = ms => new Date(ms).toLocaleString();
+  const state = task => task.running ? '执行中' : task.status === 'PAUSED' ? '已暂停' :
+    task.nextRunAt ? '待调度' : task.lastError ? '执行失败' : task.lastRunAt ? '已结束' : task.status;
+  const query = () => '?owner=' + encodeURIComponent(owner.value);
+  const taskPath = id => '/tasks/' + encodeURIComponent(id);
+
+  function updateTimeField() {
+    get('time-field').style.display = schedule.value === 'now' ? 'none' : '';
+    get('time-field').hidden = schedule.value === 'now';
+    due.required = schedule.value !== 'now';
+  }
+
+  async function discover() {
+    const data = await api('/status');
+    status('connection', data.message, !data.available);
+    get('db-path').textContent = data.path;
+    const previous = owner.value;
+    owner.replaceChildren(new Option('请选择账号', ''));
+    for (const value of data.owners) owner.add(new Option(value, value));
+    owner.value = data.owners.includes(previous) ? previous : data.owners.length === 1 ? data.owners[0] : '';
+    get('send').disabled = sending || !owner.value;
+  }
+
+  async function refresh() {
+    const operation = ++requestNumber;
+    const account = owner.value;
+    if (!account) {
+      get('tasks').replaceChildren();
+      get('detail').hidden = true;
+      status('task-status', '选择账号后查看任务。');
+      return;
+    }
+    const suffix = query();
+    try {
+      const tasks = await api('/tasks' + suffix);
+      if (operation !== requestNumber) return;
+      selected = tasks.find(task => task.id === selected)?.id ?? tasks[0]?.id ?? null;
+      get('tasks').replaceChildren();
+      for (const task of tasks) {
+        const button = text(text(get('tasks'), 'li', ''), 'button', '');
+        text(button, 'span', task.name);
+        text(button, 'small', state(task));
+        button.setAttribute('aria-pressed', String(task.id === selected));
+        button.onclick = () => { selected = task.id; get('detail').hidden = true; refresh(); };
+      }
+      status('task-status', tasks.length ? '' : '该账号暂无任务。');
+      if (!selected) { get('detail').hidden = true; return; }
+      const result = await api(taskPath(selected) + suffix);
+      if (operation === requestNumber) showResult(result, suffix);
+    } catch (error) {
+      if (operation === requestNumber) {
+        get('detail').hidden = true;
+        status('task-status', error.message, true);
+      }
+    }
+  }
+
+  function showResult({task, runs, files}, suffix) {
+    get('detail').hidden = false;
+    get('task-title').textContent = task.name;
+    get('task-info').textContent = [state(task), task.nextRunAt ? '下次 ' + date(task.nextRunAt) : '',
+      task.lastRunAt ? '上次 ' + date(task.lastRunAt) : '', task.lastError].filter(Boolean).join(' · ');
+    get('pause').hidden = !task.managed || task.status !== 'ACTIVE' || !task.nextRunAt;
+    get('pause').onclick = async () => {
+      try { await api(taskPath(task.id) + '/pause' + suffix, {method:'POST'}); await refresh(); }
+      catch (error) { status('task-status', error.message, true); }
+    };
+    const expanded = new Set([...get('runs').querySelectorAll('details[open]')].map(item => item.dataset.run));
+    const previous = get('runs').firstElementChild?.dataset.run;
+    get('runs').replaceChildren();
+    if (!runs.length) text(get('runs'), 'p', '暂未写入执行记录。');
+    runs.forEach((run, index) => {
+      const entry = text(get('runs'), 'details', '');
+      entry.dataset.run = run.threadId;
+      entry.open = expanded.has(run.threadId) || (index === 0 && previous !== run.threadId);
+      text(entry, 'summary', [date(run.createdAt), run.success === true ? '成功' : run.success === false ? '失败' : run.status, run.title].filter(Boolean).join(' · '));
+      for (const output of run.outputs) {
+        if (output.text) text(entry, 'pre', output.text);
+        if (output.conversationId) text(entry, 'small', '会话 ID ' + output.conversationId);
+      }
+      if (run.failureCode || run.reasonCode) text(entry, 'p', [run.failureCode, run.reasonCode].filter(Boolean).join(' · '));
+    });
+    get('files').replaceChildren();
+    if (!files.length) text(get('files'), 'li', task.managed ? '暂无可下载文件。' : '此任务由 WorkBuddy 创建，可在对应会话查看文件。');
+    for (const file of files) {
+      const button = text(text(get('files'), 'li', ''), 'button', file.name + ' (' + file.size + ' B)');
+      button.onclick = async () => {
+        try {
+          const blob = await api(taskPath(task.id) + '/file' + suffix + '&name=' + encodeURIComponent(file.name), {file:true});
+          const link = document.createElement('a');
+          link.href = URL.createObjectURL(blob);
+          link.download = file.name;
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+        } catch (error) { status('task-status', error.message, true); }
+      };
+    }
+  }
+
+  async function reload() {
+    if (loading) return;
+    loading = true;
+    try { await discover(); await refresh(); }
+    catch (error) { status('connection', error.message, true); }
+    finally { loading = false; }
+  }
+
+  schedule.onchange = updateTimeField;
+  owner.onchange = () => {
+    pendingId = null;
+    selected = null;
+    get('detail').hidden = true;
+    get('send').disabled = sending || !owner.value;
+    refresh();
+  };
+  form.oninput = () => { if (!sending) pendingId = null; };
+  get('refresh').onclick = reload;
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (sending || !owner.value) return;
+    sending = true;
+    owner.disabled = true;
+    get('send').disabled = true;
+    const fields = new FormData(form);
+    form.querySelectorAll('input,textarea,select').forEach(field => field.disabled = true);
+    status('submit-status', '正在提交…');
+    try {
+      pendingId ??= crypto.randomUUID();
+      const task = await api('/tasks', {method:'POST', body:JSON.stringify({
+        id:pendingId, owner:owner.value, name:fields.get('name'), prompt:fields.get('prompt'),
+        schedule:schedule.value, scheduledAt:schedule.value === 'now' ? null : new Date(due.value).toISOString()
+      })});
+      pendingId = null;
+      selected = task.id;
+      form.reset();
+      updateTimeField();
+      status('submit-status', '已写入 WorkBuddy 数据库，等待调度。');
+      await refresh();
+    } catch (error) { status('submit-status', error.message, true); }
+    finally {
+      sending = false;
+      owner.disabled = false;
+      form.querySelectorAll('input,textarea,select').forEach(field => field.disabled = false);
+      get('send').disabled = !owner.value;
+    }
+  };
+  updateTimeField();
+  reload();
+  setInterval(() => { if (!document.hidden && !loading && !sending && owner.value) refresh(); }, 10000);
+</script>
+</body>
+</html>

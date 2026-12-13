@@ -1,0 +1,10 @@
+<Project Sdk="WixToolset.Sdk/6.0.2">
+  <PropertyGroup>
+    <OutputType>Package</OutputType>
+    <OutputName>Workmate-$(Version)-Setup-zh-CN-x64</OutputName>
+    <InstallerPlatform>x64</InstallerPlatform>
+    <Cultures>zh-CN</Cultures>
+    <DefineConstants>PayloadRoot=$(MSBuildProjectDirectory)\payload</DefineConstants>
+    <OutputPath>$(MSBuildProjectDirectory)\artifacts\</OutputPath>
+  </PropertyGroup>
+</Project>

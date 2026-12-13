@@ -1,0 +1,797 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{TITLE}} · 工作助手</title>
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; background: #f6f8fa; color: #182b3a; font: 15px/1.55 "Segoe UI","Microsoft YaHei",sans-serif; }
+h1 { font-size: 26px; margin: 0 0 20px; }
+h2 { font-size: 18px; margin: 0 0 13px; }
+.workspace { max-width: 1150px; margin: auto; padding: clamp(16px,4vw,42px); }
+.workspace:has(#content[data-route="/skill-market"]) { min-height: 100vh; background: #f6f8fa; }
+.card { background: white; border: 1px solid #dbe4eb; border-radius: 10px; padding: 17px; margin: 0 0 14px; min-width: 0; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; margin-block: 10px; }
+.fields { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,235px),1fr)); gap: 10px 16px; }
+.fields label, .field { display: grid; gap: 3px; }
+.field { margin-block: 10px; }
+.muted { color: #516674; }
+label, a { overflow-wrap: anywhere; }
+a { color: #185a83; }
+input, select, textarea, button { font: inherit; color: inherit; }
+input:not([type=checkbox]), select, textarea, button { padding: 6px 9px; border: 1px solid #bfcfd9; background: white; border-radius: 6px; max-width: 100%; }
+textarea { width: 100%; min-height: 110px; resize: vertical; }
+button { cursor: pointer; }
+button:disabled { opacity: .55; cursor: default; }
+button.primary { background: #215182; color: white; border-color: #215182; }
+pre { margin: 10px 0; padding: 12px; background: #f5f8fa; border-radius: 7px; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.6 Consolas,monospace; }
+summary { cursor: pointer; }
+details { margin: 7px 0; }
+table { width: 100%; border-collapse: collapse; }
+td, th { text-align: start; padding: 7px; border-bottom: 1px solid #e2e9ef; overflow-wrap: anywhere; }
+#feedback { min-height: 1.4em; color: #285d45; }
+#feedback[data-error=true] { color: #a62929; }
+.split { display: grid; grid-template-columns: minmax(185px,1fr) minmax(0,2fr); gap: 16px; }
+.doc-list { max-height: 55vh; overflow: auto; }
+.doc-list button { display: block; width: 100%; text-align: start; margin: 4px 0; overflow-wrap: anywhere; }
+#doc-text { max-height: 65vh; overflow: auto; }
+@media(max-width:750px) { .split { grid-template-columns: 1fr; } .doc-list { max-height: 35vh; } td,th { padding: 4px; } }
+</style>
+</head>
+<body>
+<main class="workspace">
+  <div id="content" data-route="{{ROUTE}}"></div>
+  <div id="feedback" role="status" hidden></div>
+</main>
+<script>
+const content = document.getElementById('content');
+const feedback = document.getElementById('feedback');
+const route = content.dataset.route;
+const q = id => document.getElementById(id);
+const localTime = ms => ms ? new Date(ms).toLocaleString('zh-CN', {hour12:false}) : '暂无记录';
+function message(text, error = false) {
+  feedback.hidden = !text;
+  feedback.textContent = text;
+  feedback.dataset.error = error;
+}
+async function api(path, method = 'GET', body) {
+  const response = await fetch('/api/workspace' + path, {
+    method, cache:'no-store', headers:{'X-Workmate':'1', ...(body ? {'Content-Type':'application/json'} : {})},
+    body: body ? JSON.stringify(body) : undefined
+  });
+  const type = response.headers.get('content-type') || '';
+  const value = type.includes('json') ? await response.json() : await response.text();
+  if (!response.ok) throw new Error(value?.error || '请求失败（HTTP ' + response.status + '）');
+  return value;
+}
+function action(id, fn) {
+  const button = q(id);
+  button.onclick = async () => {
+    button.disabled = true;
+    try { await fn(); }
+    catch (error) { message(error.message, true); }
+    finally { button.disabled = false; }
+  };
+}
+async function copy(text) {
+  if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(text); return; }
+  const field = document.createElement('textarea');
+  field.value = text;
+  document.body.append(field);
+  try { field.select(); if (!document.execCommand('copy')) throw new Error('无法复制，请手动选择复制。'); }
+  finally { field.remove(); }
+}
+function option(select, value, label) {
+  select.add(new Option(label, value));
+}
+function element(tag, text) {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  return node;
+}
+async function policyPage() {
+  content.innerHTML = `
+  <h1>Agent 提示词</h1>
+  <section class="card">
+    <h2 id="policy-version">当前规则</h2>
+    <details><summary>查看内置规则</summary><pre id="default-rules"></pre></details>
+    <label class="field">共享补充规则<textarea id="shared" maxlength="12000"></textarea></label>
+    <div class="row"><button id="save-shared" class="primary">保存共享规则</button>
+    <button id="copy-policy">复制生效提示词</button></div>
+  </section>
+  <section class="card">
+    <h2>Agent 专用补充规则</h2>
+    <label class="field">Consumer 名称<input id="consumer" list="consumers" maxlength="160"></label><datalist id="consumers"></datalist>
+    <label class="field">补充规则<textarea id="per-agent" maxlength="12000"></textarea></label>
+    <button id="save-agent">保存 Agent 规则</button>
+  </section>
+  <section class="card">
+    <h2>历史版本</h2>
+    <div class="row"><select id="history" aria-label="历史版本"></select><button id="restore">恢复选中版本</button></div>
+  </section>`;
+  let data = await api('/policy');
+  const entry = () => data.entries.find(row => row.consumer === q('consumer').value.trim());
+  const showAgent = () => { q('per-agent').value = entry()?.supplement || ''; };
+  function show() {
+    q('policy-version').textContent = '当前规则 · v' + data.policy.policyVersion;
+    q('default-rules').textContent = data.policy.defaultText;
+    q('shared').value = data.policy.userSupplement;
+    q('consumers').replaceChildren(...data.entries.map(row => new Option(row.consumer)));
+    const versions = q('history');
+    versions.replaceChildren();
+    for (const row of data.versions) option(versions, row.version, 'v' + row.version + ' · ' + localTime(row.publishedAtMs));
+    showAgent();
+  }
+  show();
+  q('consumer').addEventListener('input', showAgent);
+  async function save(body, text) {
+    data = await api('/policy', 'PUT', {version:data.policy.policyVersion, ...body});
+    show();
+    message(text);
+  }
+  action('save-shared', () => save({supplement:q('shared').value}, '共享规则已保存。'));
+  action('save-agent', () => {
+    const consumer = q('consumer').value.trim();
+    if (!consumer) throw new Error('请填写 Consumer 名称。');
+    return save({consumer, supplement:q('per-agent').value}, 'Agent 规则已保存。');
+  });
+  action('copy-policy', async () => {
+    await copy(data.policy.instructions + (entry() ? '\n\n## 当前 Agent 补充要求\n\n' + entry().supplement : ''));
+    message('已复制生效提示词。');
+  });
+  action('restore', async () => {
+    if (confirm('恢复所选版本的共享补充规则和各 Agent 补充规则？'))
+      await save({restoreVersion:Number(q('history').value)}, '已将所选补充规则发布为新版本。');
+  });
+}
+async function pluginsPage() {
+  const plugins = [
+    ['ocr', 'PaddleOCR', '识别图片附件和扫描件中的文字。Python 依赖自动择源，识别模型从飞桨官方模型源下载。'],
+    ['markitdown', 'MarkItDown', '提取 Word、Excel、PowerPoint 和 PDF 的正文，建立附件全文索引。自动选择 Python 下载源，缺少的运行组件会一并安装。'],
+    ['libreoffice', 'LibreOffice', '在本机把 Office 附件转换成 PDF，可直接在邮件浏览器中预览 Office 文件。安装包会在国内镜像和官方源之间自动择源。']
+  ];
+  content.replaceChildren(element('h1', '插件下载'));
+  const cards = new Map();
+  const numberFormat = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 });
+  function formatBytes(bytes) {
+    const units = ['B', 'KiB', 'MiB', 'GiB'];
+    let unit = 0;
+    while (bytes >= 1024 && unit < units.length - 1) {
+      bytes /= 1024;
+      unit++;
+    }
+    return numberFormat.format(bytes) + ' ' + units[unit];
+  }
+  for (const [id, name, description] of plugins) {
+    const card = element('section', '');
+    card.className = 'card';
+    const button = element('button', '下载 ' + name);
+    button.type = 'button';
+    button.className = 'primary';
+    button.disabled = true;
+    const status = element('span', '正在读取状态…');
+    status.className = 'muted';
+    status.setAttribute('aria-live', 'polite');
+    const controls = element('div', '');
+    controls.className = 'row';
+    controls.append(button, status);
+    const detail = element('div', '');
+    detail.hidden = true;
+    detail.style.marginTop = '12px';
+    const size = element('div', '');
+    size.className = 'muted';
+    size.style.overflowWrap = 'anywhere';
+    const progress = element('progress', '');
+    progress.style.width = '100%';
+    progress.setAttribute('aria-label', name + ' 下载进度');
+    detail.append(size, progress);
+    card.append(element('h2', name), element('p', description), controls, detail);
+    content.append(card);
+    cards.set(id, { name, button, status, detail, size, progress });
+    button.onclick = async () => {
+      button.disabled = true;
+      try {
+        await api('/plugins/' + id, 'POST');
+        status.textContent = '等待下载';
+        await refresh();
+      } catch (error) {
+        button.disabled = false;
+        message(error.message, true);
+      }
+    };
+  }
+  async function refresh() {
+    for (const {id, installed, busy, status, download} of await api('/plugins')) {
+      const card = cards.get(id);
+      if (!card) continue;
+      card.button.disabled = installed || busy;
+      const text = installed ? '已安装' : status || '未安装';
+      if (card.status.textContent !== text) card.status.textContent = text;
+      card.button.textContent = !busy && !installed && status?.startsWith('安装失败')
+        ? '重试下载' : '下载 ' + card.name;
+      card.detail.hidden = installed || !download;
+      if (!download) continue;
+      const {fileName, downloadedBytes, totalBytes, resumed, packageNumber, packageCount} = download;
+      const hasTotal = Number.isFinite(totalBytes) && totalBytes > 0;
+      const counts = hasTotal
+        ? formatBytes(downloadedBytes) + ' / ' + formatBytes(totalBytes) + ' · ' +
+          Math.min(100, Math.floor(downloadedBytes * 100 / totalBytes)) + '%'
+        : '已下载 ' + formatBytes(downloadedBytes) + ' · 总大小待确定';
+      const position = packageCount > 1 ? '第 ' + packageNumber + ' / ' + packageCount + ' 个包 · ' : '';
+      card.size.textContent = position + fileName + ' · ' + counts + (resumed ? ' · 断点续传' : '');
+      if (hasTotal) {
+        card.progress.max = totalBytes;
+        card.progress.value = downloadedBytes;
+      } else {
+        card.progress.removeAttribute('value');
+      }
+    }
+  }
+  setInterval(() => { if (!document.hidden) refresh().catch(() => {}); }, 1000);
+  await refresh();
+}
+const modes = '<option value="local">本地处理</option><option value="disabled">停用</option>';
+async function processingPage(kind) {
+  const general = kind === 'general';
+  const ocr = kind === 'ocr';
+  const title = general ? '系统设置' : ocr ? 'OCR 设置' : 'MarkItDown 设置';
+  content.innerHTML = '<h1>' + title + '</h1><section class="card"><div id="settings-fields"></div><button class="primary" id="save">保存设置</button></section>';
+  const fields = q('settings-fields');
+  if (general) fields.innerHTML = `
+    <label class="field">本地附件处理速度<select id="speed">
+      <option value="idle">仅空闲时处理</option><option value="half">半速处理</option><option value="full">全速处理</option></select></label>
+    <p class="muted">OCR 与 MarkItDown 共用此档位。</p>`;
+  else {
+    fields.innerHTML = '<label class="field">处理方式<select id="mode">' + modes + '</select></label><p id="engine" class="muted"></p>';
+    if (ocr) fields.insertAdjacentHTML('beforeend', `
+      <div class="fields"><label>本地识别语言<select id="language"><option value="ch">中文与英文混排</option><option value="en">英文专用模型</option></select></label>
+      <label>本地单页超时（秒）<input id="timeout" type="number" min="30" max="180" required></label></div>
+      <p id="model-note" class="muted"></p>`);
+    else fields.insertAdjacentHTML('beforeend', '<p class="muted">支持常见 Office、PDF、文本和 ZIP 内的可转换文档。</p>');
+    content.insertAdjacentHTML('beforeend', `
+      <section class="card"><div class="row"><h2>附件处理队列</h2><button id="refresh">刷新</button></div>
+      <table><thead><tr><th>附件</th><th>页数</th><th>处理进度</th></tr></thead><tbody id="queue"></tbody></table></section>`);
+    let refreshing = false;
+    const queue = async () => {
+      if (refreshing) return;
+      refreshing = true;
+      try {
+        const rows = await api('/queue/' + kind);
+        q('queue').replaceChildren(...rows.map(row => {
+          const tr = document.createElement('tr');
+          const first = document.createElement('td');
+          const link = element('a', row.name);
+          link.href = '/mail-viewer?ids=' + row.emailId + '&attachment=' + row.fileId;
+          link.target = '_blank';
+          link.rel = 'noopener';
+          first.append(link);
+          tr.append(first, element('td', row.pages ? row.donePages + '/' + row.pages : '—'), element('td', row.status));
+          return tr;
+        }));
+        if (!rows.length) q('queue').innerHTML = '<tr><td colspan="3">暂无待处理附件</td></tr>';
+      } finally { refreshing = false; }
+    };
+    action('refresh', queue);
+    queue().catch(error => message(error.message, true));
+    const timer = setInterval(() => { if (!document.hidden) queue().catch(() => {}); }, 5000);
+    window.addEventListener('pagehide', () => clearInterval(timer), {once:true});
+  }
+  function show(data) {
+    if (general) { q('speed').value = data.speed; return; }
+    q('mode').value = ocr ? data.ocrMode : data.attachmentMode;
+    q('engine').textContent = ocr ? '本地引擎 PaddleOCR · ' + data.ocrStatus : '本地引擎 MarkItDown / LibreOffice · ' + data.markItDownStatus;
+    if (ocr) {
+      q('language').options[1].disabled = !data.englishAvailable;
+      q('language').value = data.englishAvailable ? data.ocrLanguage : 'ch';
+      q('timeout').value = data.ocrTimeoutSeconds;
+      q('model-note').textContent = data.englishAvailable ? '' : '本机尚未安装英文专用模型。中文模型也支持识别英文。';
+    }
+  }
+  if (general) {
+    content.insertAdjacentHTML('beforeend', `
+      <section class="card"><h2>数据目录</h2><p id="active-root"></p>
+      <label class="field">下次启动的数据目录<input id="storage-root" required></label>
+      <p class="muted">修改后重启生效。切换目录只会打开目标位置的邮件库，已有数据需要自行备份或复制。</p>
+      <button id="save-root">保存数据目录</button></section>
+      <section class="card"><h2>附件维护</h2><div class="row">
+      <a href="/settings/ocr">OCR 进度</a><a href="/settings/markitdown">MarkItDown 进度</a>
+      <button id="retry-attachments">重置失败的附件任务</button></div></section>`);
+    function showStorage(data) {
+      q('active-root').textContent = '当前目录　' + data.active;
+      q('storage-root').value = data.next;
+      q('storage-root').disabled = q('save-root').disabled = !data.editable;
+    }
+    showStorage(await api('/storage'));
+    action('save-root', async () => {
+      if (!q('storage-root').reportValidity()) return;
+      showStorage(await api('/storage','PUT',{root:q('storage-root').value.trim()}));
+      message('数据目录已保存，重新启动 Workmate 后生效。');
+    });
+    action('retry-attachments', async () => {
+      if (!confirm('要重新排队失败的附件吗？已成功的 OCR 页面会保留。')) return;
+      const result = await api('/queue/retry','POST');
+      message('已重新排队 ' + result.requeued + ' 个附件。');
+    });
+  }
+  show(await api('/processing'));
+  action('save', async () => {
+    const body = {kind};
+    if (general) body.speed = q('speed').value;
+    else body.mode = q('mode').value;
+    if (ocr) {
+      if (!q('timeout').reportValidity()) return;
+      body.ocrLanguage = q('language').value;
+      body.ocrTimeoutSeconds = Number(q('timeout').value);
+    }
+    show(await api('/processing','PUT',body));
+    message('处理设置已保存。');
+  });
+}
+async function syncPage() {
+  content.innerHTML = `
+    <h1>同步设置</h1><section class="card">
+    <div id="sync-status"></div>
+    <label class="field">同步方式<select id="sync-mode"><option value="off">不同步</option>
+      <option value="mail">使用邮箱同步</option>
+      <option value="cloud-cn">中国服务器云同步</option><option value="cloud-us">美国服务器云同步</option></select></label>
+    <div id="mail-sync-fields" hidden>
+      <p id="mail-sync-account"></p>
+      <label><input type="checkbox" id="at-root"> 在邮箱根目录使用 Workmate Synchronization</label>
+    </div>
+    <div id="cloud-sync-fields" hidden>
+      <p id="cloud-sync-account"></p>
+      <div class="row"><button id="verify-cloud">验证邮箱</button><span id="cloud-verification" class="muted"></span></div>
+      <div id="cloud-devices" hidden><h2>等待批准的设备</h2><ul id="pending-devices"></ul></div>
+    </div>
+    <label class="field">Agent 的 Consumer 名称<input id="sync-consumer" maxlength="160"></label>
+    <div class="row"><button class="primary" id="save-sync">保存设置</button><button id="check-sync">立即检查</button></div>
+    </section>
+    <section id="sync-history" class="card" hidden><h2>最近七天的邮件操作</h2>
+      <div style="overflow-x:auto"><table><thead><tr><th>时间</th><th>操作</th><th>邮件或事项</th><th>设备 ID</th></tr></thead>
+      <tbody id="sync-operations"></tbody></table></div><button id="more-sync-operations" hidden>显示更多</button></section>`;
+  const kindName = {open:'打开邮件',saved:'收藏',processed:'标记已阅读',level:'优先级',task:'待办',
+    track:'追踪',topic:'话题',trackingMode:'追踪模式',aiTask:'交给 AI 处理'};
+  const choices = {yes:'开启',no:'取消',strong:'强相关',medium:'中相关',weak:'弱相关',default:'默认',
+    completed:'已完成',ignored:'忽略',follow:'关注',lower:'降低',hide:'隐藏',enabled:'开启',closed:'关闭',
+    auto:'自动',manual:'手动',reply:'回复',document:'撰写文档'};
+  let selected = 'off';
+  let activeRegion = 'us';
+  let cloudStates = {};
+  let lastHistory = 0;
+  let historyCursor;
+  let showingOlder = false;
+  let verifying = false;
+  let refreshingVerification = false;
+  let lastDevicesRefresh = 0;
+  function chosenRegion() {
+    const mode = q('sync-mode').value;
+    return mode.startsWith('cloud-') ? mode.slice('cloud-'.length) : null;
+  }
+  function fields() {
+    q('mail-sync-fields').hidden = q('sync-mode').value !== 'mail';
+    q('cloud-sync-fields').hidden = !chosenRegion();
+  }
+  function regionQuery(region) { return '?region=' + encodeURIComponent(region); }
+  function showRegion() {
+    const state = cloudStates[chosenRegion()];
+    verifying = ['pending','verify','approve'].includes(state);
+    verificationLabel(state);
+    lastDevicesRefresh = 0;
+    q('cloud-devices').hidden = true;
+    q('pending-devices').replaceChildren();
+  }
+  q('sync-mode').onchange = () => { fields(); showRegion(); };
+  function verificationLabel(state) {
+    q('cloud-verification').textContent = ({
+      pending:'正在等待邮箱验证。', verify:'请打开验证邮件中的链接。',
+      approve:'邮箱已确认，请在一台已授权设备的同步设置中批准本机。',
+      ready:'邮箱已验证，本设备已授权。', expired:'验证链接或设备授权已过期，请重新验证。'
+    })[state] || '';
+    q('verify-cloud').textContent = state === 'ready' || state === 'expired' ? '重新验证邮箱' : '验证邮箱';
+  }
+  async function pendingDevices() {
+    const region = chosenRegion();
+    if (!region) return;
+    const pending = await api('/sync/devices' + regionQuery(region));
+    if (chosenRegion() !== region) return;
+    q('cloud-devices').hidden = pending.length === 0;
+    q('pending-devices').replaceChildren(...pending.map(device => {
+      const row = element('li', device.name + ' [' + device.device.slice(0,12) + '] ');
+      const button = element('button','批准');
+      button.onclick = async () => {
+        if (!confirm('批准「' + device.name + '」读取此邮箱的云同步数据？')) return;
+        button.disabled = true;
+        try {
+          message((await api('/sync/devices/' + device.id + '/approve' + regionQuery(region),'POST')).message);
+          await pendingDevices();
+        } catch(error) { message(error.message,true); button.disabled = false; }
+      };
+      row.append(button);
+      return row;
+    }));
+  }
+  async function verification() {
+    const region = chosenRegion();
+    if (!region || refreshingVerification) return;
+    refreshingVerification = true;
+    try {
+      if (verifying) {
+        const {state} = await api('/sync/verification' + regionQuery(region),'POST');
+        cloudStates[region] = state;
+        if (chosenRegion() !== region) return;
+        verificationLabel(state);
+        if (state === 'ready') {
+          verifying = false;
+          await save();
+        }
+        if (state === 'expired' || state === 'unverified') verifying = false;
+      } else if (cloudStates[region] === 'ready' && Date.now() - lastDevicesRefresh > 15000) {
+        lastDevicesRefresh = Date.now();
+        await pendingDevices();
+      }
+    } catch(error) { message(error.message,true); }
+    finally { refreshingVerification = false; }
+  }
+  async function history(more = false) {
+    if (selected === 'off') return;
+    const query = more && historyCursor ? '?before=' + historyCursor.clock + '&device=' + historyCursor.device : '';
+    const rows = await api('/sync/history' + query);
+    if (selected === 'off') return;
+    const rendered = rows.map(row => {
+      const tr = document.createElement('tr');
+      const cell = document.createElement('td');
+      if (row.emailId) {
+        const link = element('a', row.subject || '（无主题）');
+        link.href = '/mail-viewer?ids=' + row.emailId;
+        cell.append(link);
+      } else cell.textContent = row.target || '等待本机下载邮件';
+      const detail = row.kind === 'processed' || row.kind === 'open' ? '' : ' · ' + (choices[row.value] || row.value);
+      tr.append(element('td', localTime(row.atMs)), element('td', (kindName[row.kind] || row.kind) + detail),
+        cell, element('td', row.device.slice(0,12)));
+      return tr;
+    });
+    if (more) q('sync-operations').append(...rendered);
+    else q('sync-operations').replaceChildren(...rendered);
+    if (!more && !rows.length) q('sync-operations').innerHTML = '<tr><td colspan="4">暂无操作记录</td></tr>';
+    historyCursor = rows.at(-1);
+    q('more-sync-operations').hidden = rows.length < 100;
+  }
+  async function show(updateForm) {
+    const data = await api('/sync');
+    selected = data.mode;
+    activeRegion = data.cloudRegion;
+    if (updateForm) {
+      cloudStates = data.cloudVerifications;
+      const pendingRegion = [activeRegion, activeRegion === 'cn' ? 'us' : 'cn'].find(region => cloudStates[region] === 'pending');
+      const formRegion = selected === 'cloud' ? activeRegion : selected === 'off' ? pendingRegion : null;
+      q('sync-mode').value = formRegion ? 'cloud-' + formRegion : selected;
+      q('at-root').checked = data.atRoot;
+      q('sync-consumer').value = data.consumer || '';
+      q('mail-sync-account').textContent = data.supported ? data.emailAddress : '请先配置 IMAP 邮箱。';
+      q('cloud-sync-account').textContent = data.emailAddress || '请先配置邮箱账号。';
+      q('verify-cloud').disabled = !data.emailAddress;
+      fields();
+      showRegion();
+    }
+    q('sync-history').hidden = selected === 'off';
+    q('sync-status').replaceChildren(...[
+      data.device ? '本机 · ' + data.client + ' [' + data.device.slice(0,12) + ']' : '',
+      data.mode === 'mail' ? '同步文件夹 · ' + (data.folder || 'Workmate Synchronization') : '',
+      data.mode === 'cloud' ? (activeRegion === 'cn' ? '中国服务器云同步' : '美国服务器云同步') : '',
+      '上次检查 · ' + localTime(data.checkedAt),
+      '上次成功应用快照 · ' + localTime(data.appliedAt),
+      data.status || ''
+    ].filter(Boolean).map(text => element('div',text)));
+    if (updateForm || !showingOlder && Date.now() - lastHistory > 30000) {
+      showingOlder = false;
+      await history();
+      lastHistory = Date.now();
+    }
+  }
+  await show(true);
+  async function save() {
+    const region = chosenRegion();
+    const result = await api('/sync','PUT',{mode:region ? 'cloud' : q('sync-mode').value,atRoot:q('at-root').checked,
+      consumer:q('sync-consumer').value,cloudRegion:region ?? activeRegion});
+    message(result.message);
+    await show(true);
+  }
+  action('save-sync', () => save());
+  action('verify-cloud', async () => {
+    const region = chosenRegion();
+    if (!region) return;
+    const result = await api('/sync/verify' + regionQuery(region),'POST');
+    cloudStates[region] = 'verify';
+    if (chosenRegion() === region) showRegion();
+    message(result.message);
+  });
+  action('more-sync-operations', async () => { showingOlder = true; await history(true); });
+  action('check-sync', async () => message((await api('/sync/check','POST')).message));
+  setInterval(() => {
+    if (!document.hidden) {
+      show(false).catch(() => {});
+      verification().catch(() => {});
+    }
+  }, 5000);
+}
+async function mailPage() {
+  content.innerHTML = `
+    <h1>邮箱设置</h1><section class="card"><form id="mail-form">
+    <div class="row"><button id="detect-outlook" type="button">检测 Outlook 账号</button>
+    <label id="outlook-picker" hidden>Outlook 账号<select id="outlook-account"></select></label></div>
+    <div class="fields">
+    <label>邮箱地址<input name="emailAddress" type="email" required></label>
+    <label>同步协议<select name="serverType"><option>IMAP</option><option>POP3</option></select></label>
+    <label>服务器<input name="host" required></label>
+    <label>SSL 端口<input name="port" type="number" min="1" max="65535" value="993" required></label>
+    <label>登录账号<input name="username" required></label>
+    <label>密码或授权码<input name="password" type="password" autocomplete="new-password" placeholder="现有账号可留空"></label>
+    <label>检查频率（秒）<input name="syncIntervalSeconds" type="number" min="60" max="86400" value="300" required></label>
+    </div><div class="row"><button type="button" class="primary" id="save-mail">验证并保存</button>
+    <button type="button" id="test-mail">测试连接</button><button type="button" id="check-mail">立即检查邮件</button></div>
+    <details><summary>IMAP 同步文件夹</summary>
+      <p><label><input type="checkbox" id="all-folders" checked> 同步所有文件夹</label></p>
+      <div class="row"><button type="button" id="load-folders">读取当前账号的文件夹</button></div>
+      <div id="folder-list" class="fields"></div>
+    </details></form></section>`;
+  const form = q('mail-form');
+  form.onsubmit = e => e.preventDefault();
+  const data = await api('/mail');
+  for (const field of form.elements) if (field.name && field.name !== 'password' && data?.[field.name] != null) field.value = data[field.name];
+  action('detect-outlook', async () => {
+    const result = await api('/mail/outlook-accounts');
+    const select = q('outlook-account');
+    select.replaceChildren();
+    option(select, '', '请选择账号');
+    for (const address of result.accounts) option(select, address, address);
+    q('outlook-picker').hidden = result.accounts.length === 0;
+    if (!result.accounts.length) message('未检测到 Outlook 账号，可以手动填写。');
+    if (result.defaultAddress && !form.elements.emailAddress.value && !form.elements.username.value) {
+      select.value = result.defaultAddress;
+      select.onchange();
+    }
+  });
+  q('outlook-account').onchange = () => {
+    const value = q('outlook-account').value;
+    if (!value) return;
+    form.elements.emailAddress.value = value;
+    form.elements.username.value = value;
+    form.elements.password.value = '';
+  };
+  let selected = data?.syncFolders ?? null;
+  let knownFolders = selected ?? [];
+  q('all-folders').checked = selected === null;
+  function showFolders() {
+    q('folder-list').replaceChildren(...knownFolders.map(name => {
+      const label = document.createElement('label');
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.value = name;
+      input.checked = selected === null || selected.includes(name);
+      input.disabled = q('all-folders').checked;
+      label.style.display = 'block';
+      label.append(input,' ' + name);
+      return label;
+    }));
+  }
+  showFolders();
+  q('all-folders').onchange = () => {
+    if (!q('all-folders').checked && !knownFolders.length) {
+      q('all-folders').checked = true;
+      message('请先读取当前账号的文件夹。',true);
+    }
+    q('folder-list').querySelectorAll('input').forEach(input => { input.disabled = q('all-folders').checked; });
+  };
+  action('load-folders', async () => {
+    selected = q('all-folders').checked ? null : Array.from(q('folder-list').querySelectorAll(':checked'),x => x.value);
+    knownFolders = await api('/mail/folders');
+    showFolders();
+  });
+  form.elements.serverType.onchange = () => { form.elements.port.value = form.elements.serverType.value === 'POP3' ? 995 : 993; };
+  async function configure(command) {
+    if (!form.reportValidity()) return;
+    const body = Object.fromEntries(new FormData(form));
+    body.port = Number(body.port);
+    body.syncIntervalSeconds = Number(body.syncIntervalSeconds);
+    body.syncFolders = q('all-folders').checked ? null : Array.from(q('folder-list').querySelectorAll(':checked'),x => x.value);
+    if (body.serverType === 'IMAP' && body.syncFolders?.length === 0) throw new Error('请至少选择一个同步文件夹。');
+    const result = await api('/mail/' + command,'POST',body);
+    if (command === 'save') form.elements.password.value = '';
+    message(result.message);
+  }
+  action('save-mail', () => configure('save'));
+  action('test-mail', () => configure('test'));
+  action('check-mail', async () => message((await api('/mail/check','POST')).message));
+}
+async function importPage() {
+  content.innerHTML = `
+    <h1>历史邮件导入</h1>
+    <section class="card">
+      <div class="row"><button id="discover">重新检测本机邮件来源</button></div>
+      <label class="field">Foxmail 主目录<input id="foxmail-root" placeholder="留空则自动检测"></label>
+      <button id="load-foxmail">查看此目录的账号</button>
+      <div id="import-sources"></div>
+    </section>
+    <section class="card"><div class="row"><h2>导入进度</h2><button id="cancel-import" disabled>取消导入</button></div>
+    <p id="import-state">暂无任务</p></section>`;
+  async function status() {
+    const data = await api('/imports');
+    q('import-state').textContent = data.message || '暂无任务';
+    q('cancel-import').disabled = !data.running;
+    q('import-sources').querySelectorAll('button').forEach(button => { button.disabled = data.running; });
+  }
+  async function sources(refresh = false) {
+    const query = new URLSearchParams();
+    if (refresh) query.set('refresh','true');
+    const foxmailRoot = q('foxmail-root').value.trim();
+    if (foxmailRoot) query.set('foxmailRoot',foxmailRoot);
+    const data = await api('/imports/sources?' + query);
+    const root = q('import-sources');
+    root.replaceChildren();
+    for (const [kind, title] of Object.entries({outlook:'Outlook', foxmail:'Foxmail', coremail:'Coremail', eml:'EML 文件'})) {
+      const group = element('section');
+      group.append(element('h3', title));
+      const values = data[kind] || [];
+      if (kind === 'eml') {
+        group.append(element('p', data.emlDirectory ? '将 .eml 文件放入 ' + data.emlDirectory : '配置邮箱后可导入对应账号的 EML 文件。'));
+        if (!data.emlDirectory) { root.append(group); continue; }
+      } else if (!values.length && kind !== 'coremail') {
+        group.append(element('p','未检测到可导入的来源。'));
+        root.append(group);
+        continue;
+      }
+      for (const value of values) {
+        const label = element('label');
+        label.style.display = 'block';
+        const input = element('input');
+        input.type = 'checkbox';
+        input.value = value;
+        label.append(input, ' ' + value);
+        group.append(label);
+      }
+      if (kind === 'coremail') {
+        const label = element('label', '手动指定 Coremail 账号目录');
+        const directory = element('input');
+        directory.id = 'coremail-root';
+        label.append(directory);
+        group.append(label);
+      }
+      const button = element('button', '开始导入 ' + title);
+      button.onclick = async () => {
+        const selected = [...group.querySelectorAll('input:checked')].map(input => input.value);
+        if (kind === 'coremail' && q('coremail-root').value.trim()) selected.push(q('coremail-root').value.trim());
+        if (kind !== 'eml' && !selected.length) { message('请选择至少一个邮件来源。',true); return; }
+        const closeOutlook = kind === 'outlook' && confirm('如果 Outlook 正在运行，是否允许 Workmate 请求 Outlook 正常关闭？选择取消时，仅在 Outlook 已关闭的情况下导入。');
+        try { await api('/imports','POST',{kind,sources:selected,closeOutlook,foxmailRoot:kind === 'foxmail' ? data.foxmailRoot : null}); await status(); }
+        catch (error) { message(error.message,true); }
+      };
+      group.append(button);
+      root.append(group);
+    }
+    await status();
+  }
+  action('discover', () => { q('foxmail-root').value = ''; return sources(true); });
+  action('load-foxmail', () => sources());
+  action('cancel-import', async () => { await api('/imports/cancel','POST'); await status(); });
+  await status();
+  const timer = setInterval(() => { if (!document.hidden) status().catch(() => {}); }, 2000);
+  window.addEventListener('pagehide', () => clearInterval(timer), {once:true});
+  await sources();
+}
+const connectorNames = {Workbuddy:'Workbuddy',DoubaoWork:'豆包工作',QwenOffice:'千问办公',DeepSeekHarness:'DeepSeek Harness',Codex:'Codex',OpenAiAgent:'ChatGPT 网页版（只读）'};
+async function mcpPage() {
+  content.innerHTML = `
+    <h1>MCP 与文档</h1><section class="card"><h2>Workmate MCP</h2><div id="mcp-address"></div>
+    <div class="row"><select id="target" aria-label="MCP 客户端"></select><button id="copy-config">复制配置</button>
+      <button id="show-config">查看配置</button><button id="generate-package">生成 MCP 和 Skill 文件</button><button id="test-mcp">测试连接</button></div>
+    <pre id="mcp-config" hidden></pre><div id="tool-list"></div></section>
+    <section class="card"><h2>Markdown 文档</h2><label class="field">搜索文档<input id="doc-search" type="search"></label>
+    <div class="split"><div class="doc-list" id="doc-list"></div>
+      <div><div class="row"><strong id="doc-title">选择一份文档</strong><button id="download" hidden>下载 Markdown</button></div>
+      <pre id="doc-text" hidden></pre></div></div></section>`;
+  const [mcp, docs] = await Promise.all([api('/mcp'),api('/docs')]);
+  for (const [value,name] of Object.entries(connectorNames)) option(q('target'),value,name);
+  function showTools() {
+    const web = q('target').value === 'OpenAiAgent';
+    q('mcp-address').textContent = (web ? mcp.readOnlyAddress : mcp.address) + (web ? ' · 仅提供只读工具' : '');
+    q('mcp-config').hidden = true;
+    q('mcp-config').textContent = '';
+    const tools = web ? mcp.readOnlyTools : mcp.tools;
+    q('tool-list').replaceChildren(...tools.map(tool => {
+      const details = document.createElement('details');
+      details.append(element('summary',tool.name),element('p',tool.description),element('pre',JSON.stringify(tool.inputSchema,null,2)));
+      return details;
+    }));
+  }
+  showTools();
+  q('target').onchange = showTools;
+  const connector = target => api('/mcp/config/' + target);
+  action('copy-config', async () => { await copy((await connector(q('target').value)).config); message('已复制连接配置。'); });
+  action('generate-package', async () => {
+    const result = await api('/mcp/package/' + q('target').value,'POST');
+    docs.splice(0, docs.length, ...await api('/docs'));
+    list();
+    message('已生成文件。' + (result.files[0] ? ' ' + result.files[0] : ''));
+  });
+  action('show-config', async () => {
+    const pre = q('mcp-config');
+    if (!pre.hidden) { pre.hidden = true; pre.textContent = ''; return; }
+    const target = q('target').value;
+    const result = await connector(target);
+    if (q('target').value !== target) return;
+    pre.textContent = result.config;
+    pre.hidden = false;
+  });
+  action('test-mcp', async () => {
+    const result = await api('/mcp/test','POST',{readOnly:q('target').value === 'OpenAiAgent'});
+    message('本机 MCP 连接成功，返回 ' + result.count + ' 个工具。');
+  });
+  let activeDoc, docRequest = 0;
+  function list() {
+    const search = q('doc-search').value.trim().toLowerCase();
+    const groups = new Map();
+    for (const id of docs.filter(doc => doc.toLowerCase().includes(search))) {
+      const slash = id.indexOf('/');
+      const group = id.slice(0,slash);
+      if (!groups.has(group)) {
+        const section = document.createElement('details');
+        section.open = search !== '' || group === '项目文档';
+        section.append(element('summary',group));
+        groups.set(group,section);
+      }
+      const button = element('button',id.slice(slash+1));
+      button.onclick = async () => {
+        const request = ++docRequest;
+        try {
+          const text = await api('/docs/' + id.split('/').map(encodeURIComponent).join('/'));
+          if (request !== docRequest) return;
+          activeDoc = {id,text};
+          q('doc-title').textContent = id;
+          q('doc-text').textContent = text;
+          q('doc-text').hidden = false;
+          q('download').hidden = false;
+        } catch(error) { if (request === docRequest) message(error.message,true); }
+      };
+      groups.get(group).append(button);
+    }
+    q('doc-list').replaceChildren(...groups.values());
+    if (!groups.size) q('doc-list').textContent = '没有匹配的文档。';
+  }
+  list();
+  q('doc-search').oninput = list;
+  action('download', () => {
+    if (!activeDoc) return;
+    const url = URL.createObjectURL(new Blob([activeDoc.text],{type:'text/markdown;charset=utf-8'}));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = activeDoc.id.split('/').pop();
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url),1000);
+  });
+}
+function helpPage() {
+  content.innerHTML = `
+    <h1>帮助</h1><section class="card"><h2>快速上手</h2><ol>
+    <li>在<a href="/settings/mail">邮箱设置</a>中验证邮箱并检查同步。</li>
+    <li>从<a href="/mcp-docs">MCP 与文档</a>复制对应客户端的配置，查看 Agent 整理接口。</li>
+    <li>在<a href="/agent-policy">Agent 提示词</a>看生效规则，在<a href="/">首页</a>查看整理结果。</li>
+    </ol><p><a href="/agent-help">AI 客户端接入帮助</a></p></section>
+    <section class="card"><h2>同步排查</h2><p>缺少原始邮件时，在<a href="/settings/mail">邮箱设置</a>检查连接。
+    其他设备的处理结果未出现时，在<a href="/settings/sync">同步设置</a>核对邮箱验证、设备批准及上次应用快照时间。</p>
+    <div id="version" class="muted"></div></section>`;
+  fetch('/health',{cache:'no-store'}).then(r => r.json()).then(result => {
+    q('version').textContent = '程序 · ' + result.version + '　数据库 · ' + result.databaseVersion +
+      '　邮箱同步协议 · ' + result.mailSyncProtocolVersion + '　云同步协议 · ' + result.cloudSyncProtocolVersion;
+  }).catch(() => {});
+}
+const pages = {
+  '/settings/plugins':pluginsPage,
+  '/agent-policy':policyPage, '/settings':() => processingPage('general'), '/settings/ocr':() => processingPage('ocr'),
+  '/settings/markitdown':() => processingPage('markitdown'), '/settings/sync':syncPage, '/settings/mail':mailPage, '/settings/import':importPage,
+  '/mcp-docs':mcpPage, '/help':helpPage
+};
+if (pages[route]) Promise.resolve().then(pages[route]).catch(error => message(error.message,true));
+</script>
+</body>
+</html>

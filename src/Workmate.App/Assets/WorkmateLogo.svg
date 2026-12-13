@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="100 100 824 824">
+  <title>Workmate</title>
+  <defs>
+    <g id="segment">
+      <path d="M560.621 236.254 A280 280 0 0 1 775.114 607.766" fill="none" stroke="currentColor" stroke-width="96"/>
+      <path d="M747.7 683 L842.22 622.395 L714.38 575.815 Z" fill="currentColor"/>
+    </g>
+  </defs>
+  <use href="#segment" color="#0284C7"/>
+  <use href="#segment" transform="rotate(120 512 512)" color="#7E22CE"/>
+  <use href="#segment" transform="rotate(240 512 512)" color="#F97316"/>
+  <path d="M400 520 L472 592 L620 424" fill="none" stroke="#24364B" stroke-width="78"
+    stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

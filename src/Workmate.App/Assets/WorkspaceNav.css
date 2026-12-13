@@ -1,0 +1,24 @@
+:root { --wa-rail: 62px; --wa-settings: 164px; --wa-border: #dbe4eb; --wa-ink: #243b50; --wa-accent: #215182; }
+body.wa-layout { box-sizing: border-box; padding-inline-start: var(--wa-rail); }
+body.wa-with-settings { padding-inline-start: calc(var(--wa-rail) + var(--wa-settings)); }
+.wa-nav, .wa-settings-nav { position: fixed; inset-block: 0; z-index: 15; box-sizing: border-box; overflow: auto; color: var(--wa-ink); border-inline-end: 1px solid var(--wa-border); }
+.wa-nav { inset-inline-start: 0; width: var(--wa-rail); display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 12px 5px; background: #f5f8fa; }
+.wa-nav-link { display: grid; place-items: center; flex: 0 0 42px; width: 42px; color: #526675; border-radius: 10px; }
+.wa-nav-link:last-child { margin-block-start: auto; }
+.wa-nav-link svg { width: 23px; height: 23px; }
+.wa-nav-link:hover, .wa-settings-nav a:hover { background: #e8eff5; color: var(--wa-accent); }
+.wa-nav-link[aria-current], .wa-settings-nav a[aria-current] { color: #174975; background: #dce9f3; }
+.wa-nav a:focus-visible, .wa-settings-nav a:focus-visible { outline: 2px solid var(--wa-accent); outline-offset: 1px; }
+.wa-settings-nav { inset-inline-start: var(--wa-rail); width: var(--wa-settings); padding: 14px 9px; background: #fff; }
+.wa-settings-nav a { display: block; padding: 10px; margin-block-end: 4px; color: var(--wa-ink); text-decoration: none; border-radius: 6px; font: 14px/1.4 system-ui,sans-serif; }
+.wa-mail-filters { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 9px; }
+.wa-mail-filters button { background: #fff; color: var(--wa-ink); border: 1px solid var(--wa-border); border-radius: 6px; padding: 5px 10px; cursor: pointer; }
+.wa-mail-filters button[aria-pressed=true] { background: #dce9f3; color: #174975; }
+@media (max-width: 700px) {
+  :root { --wa-rail: 48px; }
+  .wa-nav { padding-inline: 3px; }
+  .wa-nav-link { width: 37px; flex-basis: 38px; }
+  body.wa-with-settings { padding-inline-start: var(--wa-rail); padding-block-start: 49px; }
+  .wa-settings-nav { inset-block: 0 auto; inset-inline: var(--wa-rail) 0; width: auto; height: 49px; display: flex; align-items: center; gap: 4px; border-block-end: 1px solid var(--wa-border); padding: 4px; }
+  .wa-settings-nav a { white-space: nowrap; margin: 0; }
+}

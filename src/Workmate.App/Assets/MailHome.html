@@ -1,0 +1,738 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Workmate-你的AI工作助手</title>
+<link rel="icon" type="image/svg+xml" href="/workmate-logo.svg">
+<style>
+  :root { color-scheme: light dark; --ink: light-dark(#182733,#edf4f6); --muted: light-dark(#526474,#abc0cb);
+    --line: light-dark(#dce5eb,#384a55); --surface: light-dark(#fff,#202d36);
+    --canvas: light-dark(#f1f5f7,#15212a); --accent: light-dark(#005c79,#92e2f6);
+    --strong: light-dark(#af4337,#ff9a90); --medium: light-dark(#93601d,#f0bc75);
+    --group-fill: light-dark(#1c518b,#173e69); --group-ink: #fff; --group-muted: #e0eefb;
+    --topic-inset: clamp(23px, 3.5vw, 31px); }
+  * { box-sizing: border-box; }
+  body { margin: 0; color: var(--ink); background: var(--canvas); font: 14px/1.5 "Microsoft YaHei",system-ui,sans-serif; }
+  header { background: var(--surface); border-bottom: 1px solid var(--line); }
+  .header-inner { margin: auto; max-width: 1500px; padding: 16px 20px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+  .brand { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; min-width: 0; }
+  .brand-lockup { display: flex; align-items: center; gap: 8px; }
+  .brand-logo { flex: 0 0 44px; width: 44px; height: 44px; border-radius: 10px;
+    background: light-dark(#f1f5f7,#e8eef3); }
+  .brand-lockup h1 { color: light-dark(#24364b,#edf4f6); font: 800 22px/1.1 "Segoe UI",system-ui,sans-serif;
+    letter-spacing: .045em; }
+  .brand-slogan { display: grid; margin: 0; padding-inline-start: 12px; border-inline-start: 1px solid var(--line);
+    color: var(--ink); font: 650 12px/1.4 "Segoe UI","Microsoft YaHei",system-ui,sans-serif; }
+  .header-inner > label { white-space: nowrap; }
+  .header-inner > #status { margin-inline-start: auto; }
+  h1,h2,h3,p,ul { margin: 0; }
+  h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 14px; }
+  .layout { max-width: 1500px; margin: auto; padding: 14px 20px; display: grid;
+    grid-template-columns: minmax(0,1fr) minmax(215px,20%); gap: 14px; }
+  main,aside { min-width: 0; display: grid; align-content: start; gap: 12px; }
+  .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+  aside .panel { padding: 12px; }
+  .muted,small,time { color: var(--muted); font-size: 12px; }
+  small { margin-inline-start: 6px; font-weight: 400; }
+  a { color: var(--accent); overflow-wrap: anywhere; }
+  button,input { font: inherit; color: inherit; }
+  input { max-width: 100%; background: var(--surface); border: 1px solid var(--line); border-radius: 4px; }
+  button,summary { cursor: pointer; }
+  button { border: 0; background: transparent; border-radius: 4px; }
+  button:hover { background: var(--canvas); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .group > summary { padding: 10px 13px; border-radius: 7px; background: var(--group-fill);
+    color: var(--group-ink); font-weight: 650; font-size: 15px; }
+  .group[open] > summary { border-end-start-radius: 0; border-end-end-radius: 0; }
+  .group > summary small { color: var(--group-muted); }
+  .group-actions { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-inline-start: 8px; vertical-align: middle; }
+  .group-actions button { padding: 2px 5px; color: var(--accent); font-size: 12px; font-weight: 400; }
+  .group-actions button[aria-pressed="true"] { background: var(--canvas); }
+  .group > summary .group-actions button { border: 1px solid #ffffff59; color: var(--group-ink); }
+  .group > summary .group-actions button:hover { background: #ffffff24; }
+  .group > summary .group-actions button[aria-pressed="true"] { color: var(--group-fill); background: var(--group-muted); }
+  .group > summary button:focus-visible { outline-color: var(--group-ink); }
+  #processed-status:empty { display: none; }
+  .dot { width: 8px; height: 8px; display: inline-block; border-radius: 50%; margin-inline: 3px 8px; background: #c9dcf0; }
+  .dot.strong { background: #ffaaa1; } .dot.medium { background: #ffcf8f; }
+  .thread,.group > p { border-top: 1px solid var(--line); padding-block: 8px; padding-inline: var(--topic-inset) 13px; }
+  .thread > summary { font-weight: 600; overflow-wrap: anywhere; }
+  .focus-content { border-top: 1px solid var(--line); }
+  #focus-status:empty { display: none; }
+  .focus-content > h3,.focus-content > p,.focus-content > .focus-row,.focus-history {
+    padding-block: 5px; padding-inline: var(--topic-inset) 13px;
+  }
+  .topic-details > .topic-body { padding: 6px 0 0 16px; }
+  .topic-details:not([open]) > .topic-body { display: none; }
+  ul { padding: 0; list-style: none; }
+  .mail-row { display: grid; grid-template-columns: minmax(0,1fr) auto; padding: 7px 0 7px 16px; gap: 10px; }
+  .mail-row + .mail-row { border-top: 1px solid var(--line); }
+  .reason { margin-top: 3px; overflow-wrap: anywhere; }
+  .reason-sender { color: var(--muted); white-space: pre-wrap; }
+  .month { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; }
+  .month button { min-width: 32px; min-height: 32px; font-size: 19px; }
+  .days { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); text-align: center; }
+  .days button { position: relative; height: 30px; padding: 0; }
+  .days button[data-event]::after { content: ""; position: absolute; width: 4px; height: 4px; border-radius: 50%; background: currentColor; bottom: 2px; left: calc(50% - 2px); }
+  .days button[aria-pressed="true"] { background: var(--accent); color: light-dark(#fff,#15212a); }
+  .agenda { border-top: 1px solid var(--line); margin-top: 9px; padding-top: 9px; min-height: 66px; }
+  .agenda li,.tasks li { margin-top: 7px; overflow-wrap: anywhere; }
+  .overdue { color: var(--strong); }
+  @media(max-width: 640px) {
+    .layout { grid-template-columns: minmax(0,1fr); padding-inline: 12px; }
+    .header-inner { padding-inline: 12px; }
+    .brand { flex-basis: 100%; }
+    .header-inner > #status { margin-inline-start: 0; }
+  }
+  @media(max-width: 420px) { .brand-slogan { padding-inline-start: 0; border-inline-start: 0; } }
+  .ranges,.task-title { display:flex; flex-wrap:wrap; align-items:center; gap:5px; }
+  .ranges button,.task-title button { border:1px solid var(--line); padding:2px 7px; }
+  .ranges button[aria-pressed="true"] { color:var(--accent); border-color:var(--accent); background:var(--surface); }
+  .task-title button { font-size:12px; }
+  .task-title span { overflow-wrap:anywhere; }
+  .focus-row { padding:8px 0; border-bottom:1px solid #e3e8ec; overflow-wrap:anywhere; }
+  .focus-actions { display:flex; flex-wrap:wrap; gap:5px; margin:5px 0; }
+  .focus-actions button { font-size:12px; }
+  .topic-actions { align-items:center; column-gap:8px; }
+  .topic-actions > * { white-space:nowrap; }
+  .ai-task-dialog { width:min(440px,calc(100% - 24px)); color:var(--ink); background:var(--surface);
+    border:1px solid var(--line); border-radius:8px; padding:18px; }
+  .ai-task-dialog::backdrop { background:#0006; }
+  .ai-task-dialog form,.ai-task-dialog label { display:grid; gap:8px; }
+  .ai-task-dialog textarea { min-height:100px; resize:vertical; font:inherit; }
+  .ai-task-dialog button { padding:4px 8px; border:1px solid var(--line); }
+</style>
+</head>
+<body>
+<header>
+  <div class="header-inner">
+    <div class="brand">
+      <div class="brand-lockup">
+        <img class="brand-logo" src="/workmate-logo.svg" width="44" height="44" alt="">
+        <h1 lang="en">WORKMATE</h1>
+      </div>
+      <p class="brand-slogan"><span>交代一遍，省心每天。</span><span lang="en">Tell me once, Done from then on</span></p>
+    </div>
+    <label>整理日期 <input type="date" id="digest-date" min="1900-01-01" max="9998-12-31"></label>
+    <div class="ranges" id="mail-ranges" role="group" aria-label="邮件分类时间范围">
+      <button type="button" data-range="today" aria-pressed="true">今日</button>
+      <button type="button" data-range="24h" aria-pressed="false">过去24小时</button>
+      <button type="button" data-range="48h" aria-pressed="false">过去48小时</button>
+      <button type="button" data-range="week" aria-pressed="false">本周</button>
+    </div>
+    <p class="muted" id="status" role="status">正在读取整理结果…</p>
+  </div>
+</header>
+<div class="layout">
+  <main aria-label="按相关性分组的邮件">
+    <p id="processed-status" class="muted" role="status"></p>
+    <details id="focus-group" class="panel group" open>
+      <summary>我关注的话题</summary>
+      <p id="focus-status" role="status" class="muted"></p>
+      <div id="focus-content" class="focus-content"></div>
+    </details>
+    <div id="mail-groups"></div>
+  </main>
+  <aside aria-label="日历、日程和任务">
+    <section class="panel">
+      <h2>日历</h2>
+      <div class="month"><button id="previous" type="button" aria-label="上个月">‹</button>
+        <span id="month-label"></span><button id="next" type="button" aria-label="下个月">›</button></div>
+      <div class="days muted" aria-hidden="true"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div>
+      <div class="days" id="days" aria-label="选择日期"></div>
+      <div class="agenda" aria-live="polite"><h3 id="agenda-title">今日日程</h3><ul id="agenda"></ul></div>
+    </section>
+    <section class="panel tasks"><h2>任务</h2><p class="muted" id="task-status" role="status"></p><ul id="tasks"></ul></section>
+  </aside>
+</div>
+<dialog id="ai-task-dialog" class="ai-task-dialog">
+  <form id="ai-task-form">
+    <h2>AI处理</h2>
+    <p id="ai-task-source" class="muted"></p>
+    <label>处理要求
+      <textarea id="ai-task-instructions" maxlength="4000" placeholder="例如：汇总这几封邮件的采购进度"></textarea>
+    </label>
+    <p id="ai-task-status" role="status"></p>
+    <div class="focus-actions">
+      <button type="submit" id="ai-task-submit">提交给 WorkBuddy</button>
+      <button type="button" id="ai-task-close">关闭</button>
+      <a href="/ai-tasks">查看处理结果</a>
+    </div>
+  </form>
+</dialog>
+<script>
+  const get = id => document.getElementById(id);
+  const dateInput = get('digest-date');
+  const status = get('status');
+  const dayGrid = get('days');
+  const mailGroups = get('mail-groups');
+  const levels = [['strong','强'], ['medium','中'], ['weak','弱']];
+  const monthBounds = ['1900-01','9998-12'];
+  const clockOptions = { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' };
+  const timestampOptions = { ...clockOptions, month: 'numeric', day: 'numeric' };
+  let clock = new Intl.DateTimeFormat('zh-CN', clockOptions);
+  let timestamp = new Intl.DateTimeFormat('zh-CN', timestampOptions);
+  let data, visibleMonth, selectedDay, renderedDigest, currentRequest, renderedFocus;
+  const levelExpansion = new Map();
+  const threadExpansion = new Map();
+  let activeRange = 'today';
+  const taskActions = new Set(), resolvedTasks = new Set();
+  const showProcessed = new Set(), processedThisPage = new Set();
+  const keepVisible = new Set();
+  let markingProcessed = false;
+  const readChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('workmate-mail-read') : null;
+
+  function node(tag, text, className) {
+    const element = document.createElement(tag);
+    if (text != null) element.textContent = text;
+    if (className) element.className = className;
+    return element;
+  }
+
+  const isProcessed = email => email.processed || processedThisPage.has(email.emailId);
+  const showUnread = email => !isProcessed(email) || keepVisible.has(email.emailId);
+
+  function applyReadIds(ids) {
+    if (!Array.isArray(ids)) return;
+    for (const id of ids) if (Number.isSafeInteger(id) && id > 0) {
+      processedThisPage.add(id);
+      keepVisible.add(id);
+    }
+    if (!data) return;
+    renderedDigest = renderedFocus = null;
+    renderMail();
+    renderFocus();
+  }
+  readChannel?.addEventListener('message', event => applyReadIds(event.data));
+
+  function addTopicControls(section, summary, topicSelector, groupKey) {
+    const controls = node('span', null, 'group-actions');
+    for (const [label, open] of [['全部展开', true], ['全部折叠', false]]) {
+      const button = node('button', label);
+      button.type = 'button';
+      button.addEventListener('click', event => {
+        event.preventDefault();
+        const topics = section.querySelectorAll(topicSelector);
+        if (open && topics.length) section.open = true;
+        for (const topic of topics) topic.open = open;
+      });
+      controls.append(button);
+    }
+    const toggle = node('button');
+    toggle.type = 'button';
+    const updateToggle = () => {
+      const showingRead = showProcessed.has(groupKey);
+      toggle.textContent = showingRead ? '仅显示未读' : '显示全部邮件';
+      toggle.setAttribute('aria-pressed', String(showingRead));
+    };
+    updateToggle();
+    toggle.onclick = event => {
+      event.preventDefault();
+      if (showProcessed.has(groupKey)) showProcessed.delete(groupKey);
+      else {
+        showProcessed.add(groupKey);
+        section.open = true;
+      }
+      updateToggle();
+      if (!data) return;
+      if (groupKey === 'focus') {
+        renderedFocus = null;
+        renderFocus();
+      } else {
+        renderedDigest = null;
+        renderMail();
+      }
+    };
+    controls.append(toggle);
+    summary.append(controls);
+  }
+
+  function processedButton(label, ids, className) {
+    const button = node('button', label, className);
+    button.type = 'button';
+    button.dataset.processAction = '';
+    button.disabled = markingProcessed;
+    button.onclick = async event => {
+      event.preventDefault();
+      if (markingProcessed) return;
+      markingProcessed = true;
+      document.querySelectorAll('[data-process-action]').forEach(action => action.disabled = true);
+      const message = get('processed-status');
+      message.textContent = '正在保存已读状态…';
+      try {
+        const response = await fetch('/api/mail-home/processed', {
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Workmate-Task-Action': '1' },
+          body: JSON.stringify({ emailIds: [...new Set(ids)] })
+        });
+        const result = await response.json().catch(() => null);
+        if (!response.ok || !result) throw new Error(result?.error || '标记失败，请重试。');
+        const notes = [];
+        if (result.processedIds.length) notes.push('已阅读 ' + result.processedIds.length + ' 封。');
+        if (result.localOnlyCount) notes.push('其中 ' + result.localOnlyCount + ' 封仅保存在本地，已记录阅读状态。');
+        if (result.failedIds.length) notes.push(result.failedIds.length + ' 封未标记。' + (result.error || '请刷新后重试。'));
+        message.textContent = notes.join('');
+        applyReadIds(result.processedIds);
+        readChannel?.postMessage(result.processedIds);
+      } catch (error) {
+        message.textContent = error.message || '标记失败，请重试。';
+      } finally {
+        markingProcessed = false;
+        document.querySelectorAll('[data-process-action]').forEach(action => action.disabled = false);
+      }
+    };
+    return button;
+  }
+
+  function addTopicProcessedAction(heading, emails) {
+    const ids = emails.filter(email => !isProcessed(email) && email.emailId).map(email => email.emailId);
+    if (!ids.length) return;
+    const control = node('span', null, 'group-actions');
+    control.append(processedButton(emails.length === 1 ? '标记为已阅读' : '全部标记为已阅读', ids));
+    heading.append(control);
+  }
+
+  function mailProcessedAction(email) {
+    if (isProcessed(email)) return node('span', '已阅读', 'muted');
+    return email.emailId ? processedButton('已阅读', [email.emailId]) : node('span', '原邮件待同步', 'muted');
+  }
+
+  function sourceLink(id, label = '原邮件') {
+    if (!id) return node('span', label);
+    const link = node('a', label);
+    link.href = '/mail-viewer?ids=' + encodeURIComponent(id);
+    link.target = '_blank';
+    link.rel = 'noopener';
+    link.addEventListener('click', () => {
+      for (const value of String(id).split(',')) keepVisible.add(Number(value));
+    });
+    return link;
+  }
+
+  const aiDialog = get('ai-task-dialog');
+  let taskEmailIds = [];
+  let aiRequestId;
+  function aiTaskButton(ids) {
+    const button = node('button', 'AI处理');
+    button.type = 'button';
+    button.onclick = () => openAiTask(ids);
+    return button;
+  }
+
+  function openAiTask(ids) {
+    taskEmailIds = [...new Set(ids)];
+    aiRequestId = crypto.randomUUID();
+    get('ai-task-form').reset();
+    get('ai-task-source').textContent = '关联 ' + taskEmailIds.length + ' 封邮件';
+    get('ai-task-status').textContent = '';
+    get('ai-task-submit').disabled = false;
+    aiDialog.showModal();
+  }
+
+  get('ai-task-close').onclick = () => aiDialog.close();
+  get('ai-task-form').onsubmit = async event => {
+    event.preventDefault();
+    const submit = get('ai-task-submit');
+    const message = get('ai-task-status');
+    const requestId = aiRequestId;
+    submit.disabled = true;
+    try {
+      const response = await fetch('/api/mail-home/ai-tasks', {
+        method:'POST', headers:{'Content-Type':'application/json','X-Workmate-Task-Action':'1'},
+        body:JSON.stringify({emailIds:taskEmailIds,requestId,
+          instructions:get('ai-task-instructions').value})
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || '无法加入任务。');
+      if (requestId !== aiRequestId) return;
+      message.textContent = '任务 #' + result.id + ' · ' + (result.status === 'scheduled' ? '等待 WorkBuddy 调度' :
+        result.error ? result.error + ' 可在 AI 工作清单重试。' : '待派发');
+    } catch (error) {
+      if (requestId !== aiRequestId) return;
+      message.textContent = error.message || '提交失败，请重试。';
+      submit.disabled = false;
+    }
+  };
+
+  async function focusDecision(kind, key, value, refresh = true) {
+    try {
+      const response = await fetch('/api/mail-home/focus-decision', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Workmate-Task-Action': '1' },
+        body: JSON.stringify({ kind, key: String(key), value }), keepalive: kind === 'open'
+      });
+      if (!response.ok) throw new Error();
+      get('focus-status').textContent = '';
+      if (refresh) await load({ date: data.date, month: visibleMonth });
+    } catch {
+      get('focus-status').textContent = '操作失败，请重试。';
+    }
+  }
+
+  function focusButton(label, kind, key, value) {
+    const button = node('button', label);
+    button.type = 'button';
+    button.onclick = () => focusDecision(kind, key, value);
+    return button;
+  }
+
+  function focusList(parent, items, empty, render) {
+    if (!items.length) parent.append(node('p', empty, 'muted'));
+    items.slice(0, 3).forEach(item => parent.append(render(item)));
+    if (items.length > 3) {
+      const more = node('details');
+      more.append(node('summary', '展开其余 ' + (items.length - 3) + ' 项'));
+      items.slice(3).forEach(item => more.append(render(item)));
+      parent.append(more);
+    }
+  }
+
+  function trackRow(issue) {
+    const states = { waiting:'待回复', replied:'已回复，待交付', partial:'部分交付', fulfilled:'已满足', cancelled:'已取消' };
+    const card = node('div', null, 'focus-row');
+    const detail = node('details');
+    const ratio = issue.scopeKnown ? ' · ' + issue.fulfilled + '/' + issue.total + ' 已满足' : '';
+    detail.append(node('summary', issue.title + ratio));
+    if (issue.dueDate) card.append(node('p', '截止 ' + issue.dueDate, 'muted'));
+    if (issue.outstanding.length) card.append(node('p', '等待 ' + issue.outstanding.join('、'), 'muted'));
+    if (issue.latest.summary) card.append(node('p', timestamp.format(issue.latest.occurredAtMs) + ' · ' + issue.latest.summary));
+    for (const {item, progress} of issue.requirements) {
+      const row = node('div', null, 'focus-row');
+      row.append(node('p', item.party + ' · ' + item.expected + ' · ' + states[item.state]));
+      row.append(item.sourceEmailId ? sourceLink(item.sourceEmailId, '来源邮件') : node('span', '来源邮件已不可用', 'muted'));
+      if (item.sourceEmailId) row.append(' ', aiTaskButton([item.sourceEmailId]));
+      for (const event of progress) {
+        const fact = node('p', timestamp.format(event.occurredAt) + ' · ' + event.summary + ' ', 'muted');
+        if (event.emailId) fact.append(sourceLink(event.emailId, '依据'), ' ', aiTaskButton([event.emailId]));
+        row.append(fact);
+      }
+      detail.append(row);
+    }
+    const actions = node('div', null, 'focus-actions');
+    if (issue.decision === 'closed') actions.append(focusButton('撤销关闭', 'track', issue.key, 'enabled'));
+    else if (!issue.done) actions.append(issue.enabled ? focusButton('结束追踪', 'track', issue.key, 'closed') :
+      focusButton('为我追踪', 'track', issue.key, 'enabled'));
+    card.prepend(detail);
+    card.append(actions);
+    return card;
+  }
+
+  function renderFocus() {
+    const focus = data.focus;
+    if (!focus) return;
+    const signature = JSON.stringify(focus);
+    if (renderedFocus === signature) return;
+    renderedFocus = signature;
+    const content = get('focus-content');
+    const expandedTopics = new Set([...content.querySelectorAll('.topic-details[open]')]
+      .map(topic => topic.dataset.topicKey));
+    content.replaceChildren(node('h3', '为我追踪的进展'));
+    focusList(content, focus.trackedIssues, '还没有启用的追踪', trackRow);
+    for (const [title, items] of [['追踪建议', focus.trackingSuggestions], ['追踪历史', focus.trackingHistory]]) {
+      if (!items.length) continue;
+      const list = node('details', null, 'focus-history');
+      list.append(node('summary', title + ' · ' + items.length));
+      focusList(list, items, '', trackRow);
+      content.append(list);
+    }
+    content.append(node('h3', '我发出的邮件重点话题'));
+    if (!focus.sentTopics.length) content.append(node('p', '尚未整理出发件重点话题', 'muted'));
+    for (const topic of focus.sentTopics) {
+      const allEvidence = topic.evidenceEmails ?? [];
+      const evidence = allEvidence.filter(email => showProcessed.has('focus') || showUnread(email));
+      const evidenceIds = evidence.map(email => email.emailId).filter(Boolean);
+      const card = node('details', null, 'thread topic-details');
+      card.dataset.topicKey = topic.key;
+      card.open = expandedTopics.has(topic.key);
+      const heading = node('summary', topic.title);
+      addTopicProcessedAction(heading, allEvidence);
+      card.append(heading);
+      const body = node('div', null, 'topic-body');
+      if (topic.summary) body.append(node('p', topic.summary));
+      const actions = node('div', null, 'focus-actions topic-actions');
+      if (topic.lastSentAtMs) {
+        const time = node('time', '最新邮件时间 ' + timestamp.format(topic.lastSentAtMs), 'muted');
+        time.dateTime = new Date(topic.lastSentAtMs).toISOString();
+        actions.append(time);
+      }
+      if (evidenceIds.length) actions.append(sourceLink(evidenceIds.join(','), '查看关联邮件'),
+        aiTaskButton(evidenceIds));
+      actions.append(focusButton(topic.decision === 'follow' ? '取消关注' : '关注话题', 'topic', topic.key,
+        topic.decision === 'follow' ? 'default' : 'follow'),
+        focusButton(topic.decision === 'lower' ? '撤销降低关注优先级' : '降低关注优先级', 'topic', topic.key,
+          topic.decision === 'lower' ? 'default' : 'lower'), focusButton('隐藏', 'topic', topic.key, 'hide'));
+      body.append(actions);
+      if (evidence.length) {
+        const list = node('ul');
+        for (const email of evidence) {
+          const row = node('li', null, 'mail-row');
+          const action = node('span', null, 'focus-actions');
+          action.append(mailProcessedAction(email));
+          row.append(sourceLink(email.emailId, email.subject || '（无主题）'), action);
+          list.append(row);
+        }
+        body.append(list);
+      }
+      const related = focus.trackedIssues.filter(issue => issue.topicKey === topic.key);
+      if (related.length) {
+        const linked = node('details');
+        linked.append(node('summary', '相关追踪 · ' + related.length));
+        related.forEach(issue => linked.append(trackRow(issue)));
+        body.append(linked);
+      }
+      card.append(body);
+      content.append(card);
+    }
+  }
+
+  function renderMail() {
+    const digest = JSON.stringify([activeRange, data.date, data.emails, data.focus]);
+    if (renderedDigest === digest) return;
+    renderedDigest = digest;
+    for (const section of mailGroups.children) {
+      levelExpansion.set(section.dataset.level, section.open);
+      for (const thread of section.querySelectorAll('details[data-thread]')) {
+        threadExpansion.set(thread.dataset.thread, thread.open);
+      }
+    }
+    mailGroups.replaceChildren();
+    mailGroups.style.display = 'grid';
+    mailGroups.style.gap = '12px';
+    for (const [level, caption] of levels) {
+      const section = node('details', null, 'panel group');
+      section.dataset.level = level;
+      section.open = levelExpansion.get(level) ?? (level === 'strong');
+      const entries = data.emails.filter(item => item.level === level);
+      const showingRead = showProcessed.has(level);
+      const visibleCount = showingRead ? entries.length : entries.filter(showUnread).length;
+      const summary = node('summary');
+      summary.append(node('span', null, 'dot ' + level), '与我' + caption + '相关的邮件', node('small', visibleCount + ' 封'));
+      addTopicControls(section, summary, 'details[data-thread]', level);
+      section.append(summary);
+      const groups = new Map();
+      for (const email of entries) {
+        if (!groups.has(email.groupTitle)) groups.set(email.groupTitle, []);
+        groups.get(email.groupTitle).push(email);
+      }
+      if (!visibleCount) section.append(node('p', '暂无邮件', 'muted'));
+      for (const [title, allItems] of groups) {
+        const items = showingRead ? allItems : allItems.filter(showUnread);
+        if (!items.length) continue;
+        const thread = node('details', null, 'thread');
+        thread.dataset.thread = JSON.stringify([level, title]);
+        const heading = node('summary', title);
+        heading.append(node('small', items.length + ' 封'));
+        addTopicProcessedAction(heading, allItems);
+        thread.open = threadExpansion.get(thread.dataset.thread) ?? (level === 'strong');
+        const list = node('ul');
+        for (const email of items) {
+          const row = node('li', null, 'mail-row');
+          const text = node('div');
+          const link = sourceLink(email.emailId, email.subject || '（无主题）');
+          if (email.emailId) link.addEventListener('click', () => focusDecision('open', email.emailId, 'yes', false));
+          text.append(link);
+          const reason = node('p', null, 'reason');
+          const sender = email.fromName || email.fromAddress || '发件人未知';
+          reason.append(node('span', '[' + sender + ']' + (email.reason ? '  ' : ''), 'reason-sender'));
+          if (email.reason) reason.append(email.reason);
+          text.append(reason);
+          const actions = node('div', null, 'focus-actions');
+          if (email.emailId) {
+            actions.append(focusButton(email.saved ? '取消收藏' : '收藏', 'saved', email.emailId, email.saved ? 'no' : 'yes'));
+            actions.append(aiTaskButton([email.emailId]));
+          } else if (email.saved) actions.append(node('span', '已收藏', 'muted'));
+          const issues = [...data.focus.trackedIssues, ...data.focus.trackingSuggestions, ...data.focus.trackingHistory]
+            .filter(issue => email.issueKeys.includes(issue.key) || !!email.emailId &&
+              (issue.key === 'manual-email-' + email.emailId || issue.requirements.some(r => r.item.sourceEmailId === email.emailId)));
+          if (!issues.length && email.emailId) actions.append(focusButton('为我追踪', 'trackEmail', email.emailId, 'enabled'));
+          for (const issue of issues) {
+            const tracking = issue.enabled && !issue.done;
+            const button = focusButton(tracking ? '结束追踪' : '为我追踪', 'track', issue.key, tracking ? 'closed' : 'enabled');
+            button.title = issue.title;
+            actions.append(button);
+          }
+          for (const key of email.topics) {
+            const topic = data.focus.sentTopics.find(item => item.key === key);
+            const followed = topic?.decision === 'follow';
+            const caption = followed ? '取消关注' : '关注话题';
+            const label = topic?.title || key;
+            const button = focusButton(email.topics.length === 1 ? caption : caption + ' · ' + label,
+              'topic', key, followed ? 'default' : 'follow');
+            button.title = label;
+            actions.append(button);
+          }
+          if (email.emailId && email.level !== 'strong') actions.append(focusButton('提高优先级', 'level', email.emailId,
+            email.level === 'weak' ? 'medium' : 'strong'));
+          if (email.emailId && email.level !== 'weak') actions.append(focusButton('降低优先级', 'level', email.emailId,
+            email.level === 'strong' ? 'medium' : 'weak'));
+          actions.append(mailProcessedAction(email));
+          text.append(actions);
+          row.append(text, node('time', activeRange && activeRange !== 'today'
+            ? timestamp.format(email.receivedAtMs) : clock.format(email.receivedAtMs)));
+          list.append(row);
+        }
+        thread.append(heading, list);
+        section.append(thread);
+      }
+      mailGroups.append(section);
+    }
+  }
+
+  function renderAgenda() {
+    const agenda = get('agenda');
+    get('agenda-title').textContent = selectedDay === data.today ? '今日日程' : selectedDay + ' 日程';
+    agenda.replaceChildren();
+    for (const button of dayGrid.querySelectorAll('button')) {
+      button.setAttribute('aria-pressed', String(button.dataset.date === selectedDay));
+    }
+    for (const event of data.events.filter(item => item.date === selectedDay)) {
+      const row = node('li', event.title);
+      const detail = node('div', event.startTime
+        ? event.startTime + (event.endTime ? '–' + event.endTime : '') : '时间待定', 'muted');
+      if (event.sourceEmailId) detail.append(' · ', sourceLink(event.sourceEmailId));
+      row.append(detail);
+      agenda.append(row);
+    }
+    if (!agenda.childElementCount) agenda.append(node('li', '暂无日程', 'muted'));
+  }
+
+  function renderCalendar() {
+    const [year, month] = visibleMonth.split('-').map(Number);
+    get('month-label').textContent = year + ' 年 ' + month + ' 月';
+    get('previous').disabled = visibleMonth <= monthBounds[0];
+    get('next').disabled = visibleMonth >= monthBounds[1];
+    dayGrid.replaceChildren();
+    const offset = (new Date(year, month - 1, 1).getDay() + 6) % 7;
+    for (let i = 0; i < offset; i++) dayGrid.append(node('span'));
+    const datesWithEvents = new Set(data.events.map(item => item.date));
+    const last = new Date(year, month, 0).getDate();
+    for (let day = 1; day <= last; day++) {
+      const date = visibleMonth + '-' + String(day).padStart(2, '0');
+      const button = node('button', day);
+      button.type = 'button';
+      button.dataset.date = date;
+      if (datesWithEvents.has(date)) button.dataset.event = '';
+      button.setAttribute('aria-label', date + (datesWithEvents.has(date) ? '，有日程' : ''));
+      if (date === data.today) button.setAttribute('aria-current', 'date');
+      button.addEventListener('click', () => { selectedDay = date; renderAgenda(); });
+      dayGrid.append(button);
+    }
+    renderAgenda();
+  }
+
+  function renderTasks() {
+    const list = get('tasks');
+    list.replaceChildren();
+    for (const task of data.tasks) {
+      if (resolvedTasks.has(task.key)) continue;
+      const overdue = task.dueDate && task.dueDate < data.today;
+      const date = task.dueDate === data.today ? '今天到期' : task.dueDate || '日期待定';
+      const detail = node('div', overdue ? '已逾期 · ' + date : date, overdue ? 'muted overdue' : 'muted');
+      if (task.sourceEmailId) detail.append(' · ', sourceLink(task.sourceEmailId));
+      const row = node('li');
+      const title = node('div', null, 'task-title');
+      title.append(node('span', task.title));
+      for (const [choice, caption] of [['completed','已完成'],['ignored','忽略']]) {
+        const button = node('button', caption);
+        button.type = 'button';
+        button.disabled = taskActions.has(task.key);
+        button.setAttribute('aria-label', caption + '：' + task.title);
+        button.addEventListener('click', () => decideTask(task.key, choice));
+        title.append(button);
+      }
+      row.append(title, detail);
+      list.append(row);
+    }
+    if (!list.childElementCount) list.append(node('li', '暂无待办', 'muted'));
+  }
+
+  async function decideTask(key, choice) {
+    if (taskActions.has(key) || resolvedTasks.has(key)) return;
+    taskActions.add(key);
+    get('task-status').textContent = '';
+    renderTasks();
+    try {
+      const reply = await fetch('/api/mail-home/task-decision', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Workmate-Task-Action': '1' },
+        body: JSON.stringify({ key, status: choice })
+      });
+      if (!reply.ok) throw Error(String(reply.status));
+      resolvedTasks.add(key);
+      get('task-status').textContent = choice === 'completed' ? '任务已完成。' : '任务已忽略。';
+    } catch {
+      get('task-status').textContent = '未能保存任务状态，请重试。';
+    } finally {
+      taskActions.delete(key);
+      renderTasks();
+    }
+  }
+
+  async function load({ date, month, range = activeRange } = {}) {
+    currentRequest?.abort();
+    const request = new AbortController();
+    currentRequest = request;
+    try {
+      const query = new URLSearchParams();
+      if (date && !range) query.set('date', date);
+      if (month) query.set('month', month);
+      if (range) query.set('range', range);
+      const response = await fetch('/api/mail-home?' + query, { signal: request.signal, cache: 'no-store' });
+      if (!response.ok) {
+        const problem = await response.json().catch(() => null);
+        const reason = typeof problem?.error === 'string' ? '：' + problem.error : '';
+        const diagnostic = typeof problem?.diagnostic === 'string' ? '（诊断编号 ' + problem.diagnostic + '）' : '';
+        throw Error('主页接口返回 HTTP ' + response.status + reason + diagnostic);
+      }
+      const result = await response.json();
+      if (request.signal.aborted) return;
+      data = result;
+      const timeZone = result.displayTimeZone;
+      clock = new Intl.DateTimeFormat('zh-CN', { ...clockOptions, timeZone });
+      timestamp = new Intl.DateTimeFormat('zh-CN', { ...timestampOptions, timeZone });
+      activeRange = range;
+      dateInput.value = result.date;
+      for (const button of get('mail-ranges').querySelectorAll('button'))
+        button.setAttribute('aria-pressed', String(button.dataset.range === range));
+      visibleMonth = month || result.date.slice(0, 7);
+      if (!selectedDay?.startsWith(visibleMonth)) {
+        selectedDay = result.today.startsWith(visibleMonth) ? result.today : visibleMonth + '-01';
+      }
+      status.textContent = result.updatedAtMs == null ? (range ? '这个范围还没有 AI 整理结果' : '这一天还没有 AI 整理结果')
+        : '同步于 ' + result.consumer + ' · ' + timestamp.format(result.updatedAtMs) + ' · ' + result.emails.length + ' 封';
+      renderMail();
+      renderFocus();
+      renderCalendar();
+      renderTasks();
+    } catch (error) {
+      if (error.name !== 'AbortError' && !request.signal.aborted) {
+        status.textContent = error.message.startsWith('主页接口返回 HTTP ')
+          ? error.message : '无法读取主页，请核对本机 Workmate 是否正在运行，然后刷新页面。';
+      }
+    } finally { if (currentRequest === request) currentRequest = null; }
+  }
+
+  function moveMonth(amount) {
+    if (!visibleMonth) return;
+    const [year, month] = visibleMonth.split('-').map(Number);
+    const next = new Date(year, month - 1 + amount, 1);
+    const value = next.getFullYear() + '-' + String(next.getMonth() + 1).padStart(2, '0');
+    if (value >= monthBounds[0] && value <= monthBounds[1]) load({ date: data.date, month: value });
+  }
+
+  dateInput.addEventListener('change', () => {
+    if (dateInput.value && dateInput.validity.valid) load({ date: dateInput.value, month: visibleMonth, range: '' });
+  });
+  for (const button of get('mail-ranges').querySelectorAll('button'))
+    button.addEventListener('click', () => load({ range: button.dataset.range, month: visibleMonth }));
+  get('previous').addEventListener('click', () => moveMonth(-1));
+  get('next').addEventListener('click', () => moveMonth(1));
+  const focusGroup = get('focus-group');
+  addTopicControls(focusGroup, focusGroup.firstElementChild, '.topic-details', 'focus');
+  load();
+  setInterval(() => {
+    if (data && !document.hidden && !currentRequest && !aiDialog.open && !markingProcessed)
+      load({ date: data.date, month: visibleMonth });
+  }, 60000);
+</script>
+</body>
+</html>

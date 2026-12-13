@@ -1,0 +1,5 @@
+paddlepaddle==3.3.1
+paddleocr==3.7.0
+pypdfium2==5.6.0
+Pillow==12.1.1
+markitdown[docx,xls,xlsx,pdf,pptx,outlook]==0.1.7

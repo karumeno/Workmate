@@ -1,0 +1,15 @@
+<Project>
+  <Target Name="KeepWindowsRuntimeAssetsOnly" AfterTargets="Build"
+          Condition="Exists('$(TargetDir)runtimes') and $([System.String]::Copy('$(TargetFramework)').Contains('-windows'))">
+    <ItemGroup>
+      <_GenericWindowsAssembly Include="$(TargetDir)runtimes\win\lib\**\*.dll" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_GenericWindowsAssembly)" DestinationFolder="$(TargetDir)" SkipUnchangedFiles="true"
+          Condition="'@(_GenericWindowsAssembly)' != ''" />
+    <ItemGroup>
+      <_UnusedRuntimeDirectory Include="$([System.IO.Directory]::GetDirectories('$(TargetDir)runtimes'))"
+                               Exclude="$(TargetDir)runtimes\win-x86;$(TargetDir)runtimes\win-x64" />
+    </ItemGroup>
+    <RemoveDir Directories="@(_UnusedRuntimeDirectory)" />
+  </Target>
+</Project>

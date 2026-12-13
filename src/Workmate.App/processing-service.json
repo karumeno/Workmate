@@ -1,0 +1,13 @@
+{
+  "FullSpeed": {
+    "Enabled": true,
+    "MarkItDownParallelism": 0,
+    "OcrThreads": 0,
+    "OcrBatchSize": 4,
+    "AllowConcurrentHeavyWork": true,
+    "RunDuringMailImport": true,
+    "RunWhenSessionStateUnknown": true,
+    "KeepOcrWorkerAlive": true,
+    "WorkerPriority": "Normal"
+  }
+}

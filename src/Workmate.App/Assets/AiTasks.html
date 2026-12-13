@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI 工作清单</title>
+<style>
+  :root { color-scheme:light dark; --surface:light-dark(#fff,#202d36); --canvas:light-dark(#f1f5f7,#15212a);
+    --ink:light-dark(#182733,#edf4f6); --line:light-dark(#dce5eb,#384a55); --accent:light-dark(#005c79,#92e2f6); }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--canvas); color:var(--ink); font:14px/1.55 "Microsoft YaHei",system-ui,sans-serif; }
+  main { max-width:960px; margin:auto; padding:18px; }
+  header,.meta { display:flex; align-items:center; gap:8px 14px; flex-wrap:wrap; }
+  h1 { font-size:22px; margin:0 auto 0 0; }
+  h2,p { margin:0; }
+  h2 { font-size:16px; }
+  a { color:var(--accent); }
+  button,select,input { color:inherit; font:inherit; border:1px solid var(--line); border-radius:5px;
+    padding:4px 9px; background:var(--surface); }
+  button { cursor:pointer; }
+  #status { margin:12px 0; }
+  article { margin-bottom:10px; padding:12px; border:1px solid var(--line); border-radius:8px;
+    background:var(--surface); overflow-wrap:anywhere; }
+  article > * + *, details > * + * { margin-top:6px; }
+  .meta { font-size:12px; }
+  .output { padding-top:6px; border-top:1px solid var(--line); }
+  summary { cursor:pointer; font-weight:600; }
+  pre { max-height:24rem; overflow:auto; white-space:pre-wrap; font:inherit; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>AI 工作清单</h1>
+    <button type="button" id="refresh">刷新</button>
+    <a href="/">返回 Workmate</a>
+  </header>
+  <p id="status" role="status">正在读取任务…</p>
+  <div id="queue"></div>
+  <button type="button" id="more" hidden>加载更多</button>
+</main>
+<script>
+  const get = id => document.getElementById(id);
+  const queue = get('queue');
+  const more = get('more');
+  const refresh = get('refresh');
+  const status = get('status');
+  const time = new Intl.DateTimeFormat('zh-CN', {dateStyle:'short',timeStyle:'medium'});
+  const kinds = {auto:'AI 判断任务',reply:'回复草稿',document:'撰写文档'};
+  const states = {pending:'待派发',dispatch_pending:'待派发',dispatch_failed:'派发失败',scheduled:'等待 WorkBuddy 调度',
+    processing:'执行中',running:'执行中',completed:'已完成',failed:'执行失败',unverified:'执行结束，结果待核对'};
+  const api = '/api/mail-home/ai-tasks';
+  const cards = new Map();
+  let before;
+  let loading = false;
+  let polling = false;
+  let timer;
+
+  function element(tag, text, className) {
+    const node = document.createElement(tag);
+    if (text != null) node.textContent = text;
+    if (className) node.className = className;
+    return node;
+  }
+
+  async function write(path, value) {
+    const response = await fetch(api + path, {method:'POST',
+      headers:{'Content-Type':'application/json','X-Workmate-Task-Action':'1'},body:JSON.stringify(value)});
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || '操作失败，请稍后重试。');
+    return data;
+  }
+
+  async function read(path = '') {
+    const response = await fetch(api + path, {cache:'no-store'});
+    if (!response.ok) throw new Error('读取任务失败，请刷新重试。');
+    return response.json();
+  }
+
+  function dispatchControls(task) {
+    const form = element('form',null,'meta');
+    const button = element('button', task.workBuddyId ? '重试派发' : '派发到 WorkBuddy');
+    const message = element('span');
+    message.setAttribute('role','status');
+    form.append(button,message);
+    form.onsubmit = async event => {
+      event.preventDefault();
+      button.disabled = true;
+      try {
+        await write('/' + task.id + '/dispatch',{});
+        updateCard(await read('/' + task.id));
+      } catch (error) { message.textContent = error.message; }
+      finally { button.disabled = false; }
+    };
+    return form;
+  }
+
+  function taskCard(task) {
+    const article = element('article');
+    article.append(element('h2', '#' + task.id + ' · ' + kinds[task.kind] + ' · ' + states[task.status]));
+    const meta = element('div', null, 'meta');
+    meta.append(element('span','创建时间 ' + time.format(task.createdAtMs)));
+    if (task.dispatchedAtMs) meta.append(element('span','提交时间 ' + time.format(task.dispatchedAtMs)));
+    if (task.startedAtMs) meta.append(element('span','开始时间 ' + time.format(task.startedAtMs)));
+    if (task.completedAtMs) meta.append(element('span','结束时间 ' + time.format(task.completedAtMs)));
+    if (task.updatedAtMs) meta.append(element('span','状态更新 ' + time.format(task.updatedAtMs)));
+    if (task.agent && !task.workBuddyId) meta.append(element('span',task.agent));
+    article.append(meta);
+    const links = element('div', '关联邮件 ');
+    for (const id of task.emailIds) {
+      const link = element('a', '#' + id);
+      link.href = '/mail-viewer?ids=' + encodeURIComponent(id);
+      links.append(link, ' ');
+    }
+    article.append(links);
+    if (task.instructions) article.append(element('p','处理要求 ' + task.instructions));
+    if (task.summary) article.append(element('p',task.summary));
+    if (task.error) article.append(element('p',task.error));
+    if (task.monitorError) article.append(element('p',task.monitorError));
+    if (task.status === 'scheduled') article.append(element('p','WorkBuddy 客户端运行时会调度该任务。'));
+    if (task.canDispatch) article.append(dispatchControls(task));
+    const workBuddy = element('details');
+    if (task.workBuddyId) {
+      workBuddy.append(element('summary','WorkBuddy 执行记录'),element('p','任务 GUID ' + task.workBuddyId));
+      if (task.scheduleStatus) workBuddy.append(element('p','调度状态 ' + task.scheduleStatus));
+      if (task.session?.title) workBuddy.append(element('p',task.session.title));
+      if (task.session?.conversationId) workBuddy.append(element('p','会话 ' + task.session.conversationId));
+      for (const run of task.runs) {
+        workBuddy.append(element('p', [run.title,run.status,'执行记录 ' + run.threadId].filter(Boolean).join(' · ')));
+        for (const output of run.outputs) {
+          if (output.conversationId) workBuddy.append(element('p','会话 ' + output.conversationId));
+          if (output.text) workBuddy.append(element('pre',output.text));
+        }
+      }
+      article.append(workBuddy);
+    }
+    if (task.files.length) {
+      const files = element('ul');
+      for (const file of task.files) {
+        const item = element('li');
+        const link = element('a',file.name);
+        link.href = api + '/' + task.id + '/file?name=' + encodeURIComponent(file.name);
+        link.download = file.name;
+        const extension = /\.([^./]+)$/.exec(file.name)?.[1]?.toUpperCase();
+        item.append(link,' · ' + [extension,Intl.NumberFormat('zh-CN',{style:'unit',unit:'byte'}).format(file.size)].filter(Boolean).join(' · '));
+        files.append(item);
+      }
+      article.append(files);
+    }
+    for (const output of task.outputs) {
+      const details = element('details',null,'output');
+      const copy = element('button','复制');
+      copy.onclick = async () => {
+        try { await navigator.clipboard.writeText(output.content); copy.textContent = '已复制'; }
+        catch { copy.textContent = '复制失败，请选中文本复制'; }
+      };
+      const download = element('button','下载');
+      download.onclick = () => {
+        const url = URL.createObjectURL(new Blob([output.content], {type:'text/plain;charset=utf-8'}));
+        const link = element('a');
+        link.href = url;
+        link.download = 'ai-task-' + task.id + (output.format === 'markdown' ? '.md' : '.txt');
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      };
+      details.append(element('summary',output.title), copy, ' ', download);
+      if (output.draftReference) details.append(element('p','邮件草稿引用 ' + output.draftReference));
+      details.append(element('pre',output.content));
+      article.append(details);
+    }
+    return article;
+  }
+
+  function updateCard(task) {
+    const previous = cards.get(task.id);
+    const key = JSON.stringify(task);
+    if (previous?.key !== key) {
+      const node = taskCard(task);
+      if (previous) {
+        const open = new Set([...previous.node.querySelectorAll('details[open] > summary')].map(x => x.textContent));
+        for (const detail of node.querySelectorAll('details')) detail.open = open.has(detail.firstChild.textContent);
+        previous.node.replaceWith(node);
+      } else queue.append(node);
+      cards.set(task.id,{task,node,key});
+    }
+    schedule();
+  }
+
+  function schedule() {
+    clearTimeout(timer);
+    if (!polling && !loading && !document.hidden && [...cards.values()].some(x => x.task.active))
+      timer = setTimeout(poll,4000);
+  }
+
+  async function poll() {
+    polling = true;
+    try {
+      for (const {task} of [...cards.values()]) {
+        if (!task.active || loading || document.hidden) continue;
+        try { updateCard(await read('/' + task.id)); }
+        catch { status.textContent = '暂时无法更新任务状态，稍后重试。'; }
+      }
+    } finally { polling = false; schedule(); }
+  }
+
+  async function load(append = false) {
+    loading = true;
+    refresh.disabled = more.disabled = true;
+    try {
+      const result = await read(append ? '?before=' + encodeURIComponent(before) : '');
+      if (!append) { queue.replaceChildren(); cards.clear(); }
+      for (const task of result.items) updateCard(task);
+      before = result.nextBefore;
+      more.hidden = before == null;
+      status.textContent = queue.childElementCount ? '' : '暂无 AI 处理任务。';
+    } catch {
+      status.textContent = '读取任务失败，请刷新重试。';
+    } finally {
+      refresh.disabled = more.disabled = false;
+      loading = false;
+      schedule();
+    }
+  }
+  refresh.onclick = () => load();
+  more.onclick = () => load(true);
+  document.addEventListener('visibilitychange',schedule);
+  load();
+</script>
+</body>
+</html>

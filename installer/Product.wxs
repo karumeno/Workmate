@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Workmate"
+           Manufacturer="Workmate"
+           Version="0.0.124"
+           Language="2052"
+           Scope="perUser"
+           InstallerVersion="500"
+           UpgradeCode="9F279B84-368B-45E1-9E9A-A8B083D45B3B">
+    <SummaryInformation Description="本地邮件和个人知识库，包含PST/OST、MarkItDown与PaddleOCR离线运行环境。" />
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="已安装更新版本的 Workmate。" />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="INSTALLROOT" Name="Workmate" />
+
+    </StandardDirectory>
+    <StandardDirectory Id="DesktopFolder" />
+    <StandardDirectory Id="ProgramMenuFolder" />
+
+    <Icon Id="AppIcon" SourceFile="$(var.PayloadRoot)\App\Assets\Workmate.ico" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon" />
+    <Property Id="ARPURLINFOABOUT" Value="http://127.0.0.1:9292/" />
+
+    <Feature Id="Complete" Title="Workmate" Level="1">
+      <ComponentGroupRef Id="PayloadComponents" />
+    </Feature>
+  </Package>
+</Wix>

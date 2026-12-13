@@ -1,0 +1,63 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>Workmate</AssemblyName>
+    <Product>Workmate</Product>
+    <Description>Workmate</Description>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <ApplicationIcon>Assets\Workmate.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup>
+    <Content Condition="Exists('..\..\installer\payload\Runtime\pstfree\pstfree.exe')" Include="..\..\installer\payload\Runtime\pstfree\pstfree.exe" Link="Runtime\pstfree\pstfree.exe" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Condition="Exists('..\..\vendor\pstfree\LICENSE')" Include="..\..\vendor\pstfree\LICENSE" Link="licenses\pstfree\LICENSE" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="processing-service.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="ZstdSharp.Port" Version="0.8.6" />
+    <ProjectReference Include="..\Workmate.Plugin.Abstractions\Workmate.Plugin.Abstractions.csproj" />
+    <ProjectReference Include="..\Workmate.Plugin.WorkBuddy\Workmate.Plugin.WorkBuddy.csproj" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.11" />
+    <PackageReference Include="MailKit" Version="4.17.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Condition="Exists('..\..\vendor\pdfium\pdfium.dll')" Include="..\..\vendor\pdfium\pdfium.dll" Link="pdfium.dll" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\vendor\pdfium\licenses\**\*" Link="licenses\pdfium\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\Runtime\ocr\paddle_ocr_worker.py">
+      <Link>Runtime\ocr\paddle_ocr_worker.py</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="..\..\Runtime\install_libreoffice.py" Link="Runtime\install_libreoffice.py"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\..\Runtime\ocr\requirements.txt">
+      <Link>Runtime\ocr\requirements.txt</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\PreviewVersions.cs" Link="PreviewVersions.cs" />
+    <Compile Include="..\WorkmateCloudProtocol.cs" Link="WorkmateCloudProtocol.cs" />
+    <EmbeddedResource Include="Assets\MailHome.html" LogicalName="Workmate.MailHome.html" />
+    <EmbeddedResource Include="Assets\WorkmateLogo.svg" LogicalName="Workmate.WorkmateLogo.svg" />
+    <EmbeddedResource Include="$(WorkmatePythonArchive)" LogicalName="Workmate.EmbeddedPython.zip"
+                      Condition="'$(WorkmatePythonArchive)' != ''" />
+    <EmbeddedResource Include="Assets\AiTasks.html" LogicalName="Workmate.AiTasks.html" />
+    <EmbeddedResource Include="Assets\Workspace.html" LogicalName="Workmate.Workspace.html" />
+    <EmbeddedResource Include="Assets\WorkBuddy.html" LogicalName="Workmate.WorkBuddy.html" />
+    <EmbeddedResource Include="Assets\WorkspaceNav.css" LogicalName="Workmate.WorkspaceNav.css" />
+    <EmbeddedResource Include="..\..\docs\**\*.md" LogicalName="WorkspaceDocs/项目文档/%(RecursiveDir)%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\..\README.md;..\..\SOURCE_PACKAGE_README.md" LogicalName="WorkspaceDocs/项目文档/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\..\installer\README.md" LogicalName="WorkspaceDocs/安装包/README.md" />
+    <EmbeddedResource Include="..\..\vendor\**\*.md" LogicalName="WorkspaceDocs/第三方组件/%(RecursiveDir)%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Assets\MailAgentPolicy.md" LogicalName="Workmate.MailAgentPolicy.md" />
+    <EmbeddedResource Include="Assets\Workmate.ico" LogicalName="Workmate.ico" />
+    <None Update="Assets\Workmate.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="PublishEmailKnowledgeImporter" AfterTargets="Publish"
+          Condition="'$(PublishSingleFile)' != 'true' And Exists('$(PublishDir)Workmate.exe')">
+    <Copy SourceFiles="$(PublishDir)Workmate.exe" DestinationFiles="$(PublishDir)EmailKnowledgeImport.exe" />
+  </Target>
+</Project>
